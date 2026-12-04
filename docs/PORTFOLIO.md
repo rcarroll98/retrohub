@@ -19,10 +19,12 @@ SQLite, and Three.js.
 
 ## Current scope
 
-Windows and Android builds have been used on a PC, RG Slide handheld, and Samsung
-tablet. Mac Catalyst source is included but needs current Mac testing. Native
-Linux/Steam Deck support is not part of this MAUI checkout. Emulator compatibility
-and cross-device state support vary by game and core build.
+RetroHub runs on Windows, Android, macOS, and Steam Deck. Windows and Android
+builds have been used on a PC, RG Slide handheld, and Samsung tablet. The project
+owner has confirmed operation on Mac and Steam Deck as well. Mac uses Mac
+Catalyst; the Steam Deck Linux version is maintained separately from this MAUI
+checkout. Emulator compatibility and cross-device state support vary by game
+and core build.
 
 RetroHub uses upstream emulators. The project's work is their integration, the
 library interface, metadata processing, and device synchronization. No games,

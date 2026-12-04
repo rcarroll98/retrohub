@@ -67,14 +67,15 @@ dotnet workload install maui-maccatalyst
 dotnet build dotnet/RetroHub.App/RetroHub.App.csproj -t:Run -f net10.0-maccatalyst
 ```
 
-Mac Catalyst cannot be built or runtime-verified from Windows. Current Windows
-and Android checks do not establish current Mac compatibility.
+The project owner has confirmed that RetroHub works on Mac. Mac Catalyst builds
+and runtime checks still require a Mac; they cannot be performed from Windows.
 
 ## Linux / Steam Deck
 
-This MAUI project has no native Linux target. A separate Linux frontend or a
-tested compatibility-layer deployment is needed. Copying source does not create
-a Linux executable.
+The project owner has confirmed a working Steam Deck version. That Linux version
+is maintained separately and is not included in this MAUI checkout, which has no
+native Linux target. Use the Steam Deck version's build instructions; copying
+this MAUI source does not create a Linux executable.
 
 ## Optional GitHub Actions
 

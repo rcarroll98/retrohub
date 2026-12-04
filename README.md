@@ -15,10 +15,11 @@ save synchronization, and an offline game-discovery catalog.
 - Offline Wikipedia import and optional local-model collections with source evidence.
 - Emulator settings with separate advanced controls.
 
-This is a personal project under active development. Windows and Android builds
-have been used on a PC, RG Slide, and Samsung tablet. Mac Catalyst source is
-included; current changes need a fresh macOS build and device check. This checkout
-does not include a native Linux/Steam Deck frontend.
+RetroHub runs on Windows, Android, macOS, and Steam Deck. Windows and Android
+builds have been used on a PC, RG Slide, and Samsung tablet; the project owner
+has also confirmed Mac and Steam Deck operation. This personal project is under
+active development. Mac uses Mac Catalyst; the separately maintained Linux
+version used on Steam Deck is not included in this MAUI checkout.
 
 ## Architecture
 
