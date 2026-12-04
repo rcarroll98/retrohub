@@ -1,0 +1,7 @@
+EXPORTS
+rh_dolphin_core_start
+rh_dolphin_pad_set
+rh_dolphin_pause
+rh_dolphin_resume
+rh_dolphin_stop
+rh_dolphin_state

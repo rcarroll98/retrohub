@@ -1,0 +1,152 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Mac Catalyst cannot be built on Windows, and listing it forces the maui-maccatalyst workload. -->
+    <TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('windows'))">net10.0-maccatalyst</TargetFrameworks>
+    <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">net10.0-windows10.0.19041.0</TargetFrameworks>
+    <!-- A failed Android install leaves an empty pack directory. The workload marker is the real install. -->
+    <_AndroidWorkloadInstalled Condition="Exists('$(HOME)/.dotnet/metadata/workloads') and $([System.IO.Directory]::GetFiles('$(HOME)/.dotnet/metadata/workloads', 'maui-android', System.IO.SearchOption.AllDirectories).Length) &gt; 0">true</_AndroidWorkloadInstalled>
+    <_AndroidWorkloadInstalled Condition="'$(DOTNET_ROOT)' != '' and Exists('$(DOTNET_ROOT)/metadata/workloads') and $([System.IO.Directory]::GetFiles('$(DOTNET_ROOT)/metadata/workloads', 'maui-android', System.IO.SearchOption.AllDirectories).Length) &gt; 0">true</_AndroidWorkloadInstalled>
+    <TargetFrameworks Condition="'$(_AndroidWorkloadInstalled)' == 'true' or '$(RetroHubIncludeAndroid)' == 'true'">$(TargetFrameworks);net10.0-android</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>RetroHub.App</RootNamespace>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationTitle>RetroHub</ApplicationTitle>
+    <ApplicationId>local.retrohub.app</ApplicationId>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1</ApplicationVersion>
+    <!-- APKs are sideloaded, so managed assemblies must ship inside them even
+         in Debug. Fast Deployment otherwise produces an APK that aborts on launch. -->
+    <EmbedAssembliesIntoApk Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">true</EmbedAssembliesIntoApk>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">28.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">17.0</SupportedOSPlatformVersion>
+    <SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</SupportedOSPlatformVersion>
+    <TargetPlatformMinVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">10.0.17763.0</TargetPlatformMinVersion>
+    <!-- Unpackaged so Windows can `dotnet run` without an MSIX manifest. -->
+    <WindowsPackageType Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">None</WindowsPackageType>
+    <CodesignEntitlements Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">Platforms/MacCatalyst/Entitlements.plist</CodesignEntitlements>
+    <!-- The installed Mac Catalyst pack asks for Xcode 27.1. This Mac has 27.2, which can still build the app. -->
+    <ValidateXcodeVersion>false</ValidateXcodeVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <MauiAsset Include="../../dist/RetroHub-Wikipedia-Games.db" LogicalName="wikipedia-games.db" Condition="$([MSBuild]::IsOSPlatform('windows')) and Exists('../../dist/RetroHub-Wikipedia-Games.db')" />
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" Color="#161616" />
+    <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#161616" BaseSize="128,128" />
+    <MauiImage Include="Resources\Images\console_*.svg" />
+    <MauiImage Include="Resources\Images\console_*_glow.png" Resize="false" />
+    <MauiAsset Include="Resources\Raw\recent-media\*" Exclude="Resources\Raw\recent-media\boot-particles-4k.mp4" LogicalName="recent-media/%(Filename)%(Extension)" />
+    <MauiAsset Include="Resources\Raw\recent-media\boot-particles-4k.mp4" LogicalName="recent-media/boot-particles-4k.mp4" Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'" />
+    <MauiAsset Include="../../native/assets/console-logos/SOURCES.json" LogicalName="third-party-notices/console-logos/SOURCES.json" />
+    <MauiAsset Include="..\..\native\tailcat\LICENSE-tailcat.txt" LogicalName="third-party-notices/tailcat/LICENSE.txt" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="10.0.110" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
+    <PackageReference Include="CommunityToolkit.Maui" Version="15.0.1" />
+    <PackageReference Include="UraniumUI" Version="3.0.0" />
+    <PackageReference Include="QRCoder" Version="1.8.1" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RetroHub.Sync\RetroHub.Sync.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
+    <Content Include="Platforms\Windows\libs\x64\retrohub_tailcat.dll" Link="retrohub_tailcat.dll" CopyToOutputDirectory="PreserveNewest"
+      Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\retrohub_tailcat.dll')" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and Exists('..\..\native\build\tailcat\libretrohub_tailcat.dylib')">
+    <NativeReference Include="..\..\native\build\tailcat\libretrohub_tailcat.dylib"><Kind>Dynamic</Kind><LinkToExecutable>false</LinkToExecutable></NativeReference>
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'">
+    <AndroidNativeLibrary Include="Platforms\Android\libs\arm64-v8a\*.so" Abi="arm64-v8a" />
+    <AndroidAsset Include="..\..\retro\third_party\ppsspp\assets\**\*" Link="native-resources\ppsspp\%(RecursiveDir)%(Filename)%(Extension)" />
+    <AndroidAsset Include="Platforms\Android\ppsspp-state-compatibility.json" Link="native-resources\ppsspp\state-compatibility.json" Condition="Exists('Platforms\Android\ppsspp-state-compatibility.json')" />
+    <AndroidAsset Include="..\..\retro\third_party\ppsspp\LICENSE.TXT" Link="third-party-notices\PPSSPP\LICENSE.TXT" />
+    <AndroidAsset Include="..\..\retro\third_party\hakux\LICENSE" Link="third-party-notices\hakuX\LICENSE" />
+    <AndroidAsset Include="..\..\retro\third_party\hakux\COPYING" Link="third-party-notices\hakuX\COPYING" />
+    <AndroidAsset Include="..\..\retro\third_party\hakux\external\fex\LICENSE" Link="third-party-notices\FEX\LICENSE" />
+    <AndroidAsset Include="..\..\retro\third_party\hakux\external\fex\FEXCore\LICENSE" Link="third-party-notices\FEXCore\LICENSE" />
+    <AndroidAsset Include="..\..\retro\third_party\armsx2\bin\resources\**\*" Link="native-resources\ps2\%(RecursiveDir)%(Filename)%(Extension)" />
+    <AndroidAsset Include="..\..\retro\third_party\dolphin\Data\Sys\**\*" Link="native-resources\dolphin\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows' and Exists('Platforms\Windows\libs\x64\retrohub_emu.dll')">
+    <Content Include="Platforms\Windows\libs\x64\retrohub_emu.dll" Link="retrohub_emu.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true'" />
+    <Content Include="Platforms\Windows\libs\x64\ppsspp_runtime.dll" Link="ppsspp_runtime.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\ppsspp_runtime.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\ppsspp-state-compatibility.json" Link="ppsspp-state-compatibility.json" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\ppsspp-state-compatibility.json')" />
+    <Content Include="Platforms\Windows\libs\x64\psp-assets\**\*" Link="psp-assets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true'" />
+    <Content Include="Platforms\Windows\libs\x64\libwinpthread-1.dll" Link="libwinpthread-1.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libwinpthread-1.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\dolphin_runtime.dll" Link="dolphin_runtime.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\dolphin_runtime.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\xemu_runtime.dll" Link="xemu_runtime.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\xemu_runtime.dll')" />
+    <!-- retrohub_emu.dll's import table still names this file xemu_runtime.built.dll. -->
+    <Content Include="Platforms\Windows\libs\x64\xemu_runtime.dll" Link="xemu_runtime.built.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\xemu_runtime.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\SDL3.dll" Link="SDL3.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\SDL3.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libbrotlicommon.dll" Link="libbrotlicommon.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libbrotlicommon.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libbrotlidec.dll" Link="libbrotlidec.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libbrotlidec.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libcrypto-3-x64.dll" Link="libcrypto-3-x64.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libcrypto-3-x64.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libcurl-4.dll" Link="libcurl-4.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libcurl-4.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libepoxy-0.dll" Link="libepoxy-0.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libepoxy-0.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libgcc_s_seh-1.dll" Link="libgcc_s_seh-1.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libgcc_s_seh-1.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libglib-2.0-0.dll" Link="libglib-2.0-0.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libglib-2.0-0.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libiconv-2.dll" Link="libiconv-2.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libiconv-2.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libidn2-0.dll" Link="libidn2-0.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libidn2-0.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libintl-8.dll" Link="libintl-8.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libintl-8.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libnghttp2-14.dll" Link="libnghttp2-14.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libnghttp2-14.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libnghttp3-9.dll" Link="libnghttp3-9.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libnghttp3-9.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libngtcp2-16.dll" Link="libngtcp2-16.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libngtcp2-16.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libngtcp2_crypto_ossl-0.dll" Link="libngtcp2_crypto_ossl-0.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libngtcp2_crypto_ossl-0.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libpcre2-8-0.dll" Link="libpcre2-8-0.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libpcre2-8-0.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libpixman-1-0.dll" Link="libpixman-1-0.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libpixman-1-0.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libpsl-5.dll" Link="libpsl-5.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libpsl-5.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libsamplerate-0.dll" Link="libsamplerate-0.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libsamplerate-0.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libslirp-0.dll" Link="libslirp-0.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libslirp-0.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libssh2-1.dll" Link="libssh2-1.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libssh2-1.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libssl-3-x64.dll" Link="libssl-3-x64.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libssl-3-x64.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libstdc++-6.dll" Link="libstdc++-6.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libstdc++-6.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libunistring-5.dll" Link="libunistring-5.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libunistring-5.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\libzstd.dll" Link="libzstd.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libzstd.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\zlib1.dll" Link="zlib1.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\zlib1.dll')" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows' and $(RuntimeIdentifier.Contains('arm64')) != 'true'">
+    <!-- Dolphin resolves Sys beside the host EXE. Include game profiles and
+         shader/DSP resources instead of relying on a developer install path. -->
+    <Content Include="..\..\retro\third_party\dolphin\Data\Sys\**\*" Link="Sys\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Platforms\Windows\libs\x64\pcsx2\**\*" Link="pcsx2\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows' and Exists('Platforms\Windows\libs\arm64\retrohub_emu.dll')">
+    <Content Include="Platforms\Windows\libs\arm64\retrohub_emu.dll" Link="retrohub_emu.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) == 'true'" />
+  </ItemGroup>
+
+  <!-- The sandboxed Mac app can read this bundle copy and cannot see native/build.
+       Leave it unlinked: dyld aborts if this macOS dylib is a Catalyst load-time dependency.
+       BundleMacEmuDependencies then copies the Homebrew neighbors into MonoBundle
+       and rewrites their install names to @loader_path. Do not set LinkToExecutable. -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst'">
+    <NativeReference Include="..\..\native\build\macos\libretrohub_emu.dylib">
+      <Kind>Dynamic</Kind>
+      <LinkToExecutable>false</LinkToExecutable>
+    </NativeReference>
+  </ItemGroup>
+
+  <Target Name="BundleMacEmuDependencies"
+          AfterTargets="BeforeCodesign"
+          Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' And '$(AppBundleDir)' != '' And Exists('$(AppBundleDir)')">
+    <PropertyGroup>
+      <_EmuSourceDir>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', '..', 'native', 'build', 'macos'))</_EmuSourceDir>
+      <_EmuMonoBundle>$([MSBuild]::NormalizePath('$(AppBundleDir)', 'Contents', 'MonoBundle'))</_EmuMonoBundle>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_EmuSourceDir)/libretrohub_emu.dylib')" Text="native/build/macos/libretrohub_emu.dylib is missing, so the Mac emulator library cannot be bundled." />
+    <Message Importance="high" Text="Bundling emulator library into $(_EmuMonoBundle)" />
+    <Exec Command="python3 &quot;$(MSBuildThisFileDirectory)Platforms/MacCatalyst/BundleEmuDeps.py&quot; &quot;$(_EmuSourceDir)&quot; &quot;$(_EmuMonoBundle)&quot;" />
+  </Target>
+</Project>

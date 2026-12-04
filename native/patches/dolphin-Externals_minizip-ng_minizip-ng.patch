@@ -1,0 +1,37 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c684e3e..785e6ff 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -445,16 +445,29 @@ if(WIN32)
+             list(APPEND MINIZIP_DEP_PKG OpenSSL)
+         else()
+             # Check for existence of BCrypt API
+-            set(CMAKE_REQUIRED_LIBRARIES bcrypt.lib ncrypt.lib crypt32.lib)
++            if(MSVC)
++                set(MZ_WIN_CRYPT_LIBS bcrypt.lib ncrypt.lib crypt32.lib)
++            else()
++                set(MZ_WIN_CRYPT_LIBS bcrypt ncrypt crypt32)
++            endif()
++            set(CMAKE_REQUIRED_LIBRARIES ${MZ_WIN_CRYPT_LIBS})
+             check_symbol_exists(BCryptGenRandom "windows.h;bcrypt.h" HAVE_BCRYPT)
+             set(CMAKE_REQUIRED_LIBRARIES)
+             if (HAVE_BCRYPT)
+                 list(APPEND MINIZIP_SRC mz_crypt_winvista.c)
+-                list(APPEND MINIZIP_LIB bcrypt.lib ncrypt.lib)
++                if(MSVC)
++                    list(APPEND MINIZIP_LIB bcrypt.lib ncrypt.lib)
++                else()
++                    list(APPEND MINIZIP_LIB bcrypt ncrypt)
++                endif()
+             endif()
+ 
+             list(APPEND MINIZIP_SRC mz_crypt_winxp.c)
+-            list(APPEND MINIZIP_LIB crypt32.lib)
++            if(MSVC)
++                list(APPEND MINIZIP_LIB crypt32.lib)
++            else()
++                list(APPEND MINIZIP_LIB crypt32)
++            endif()
+         endif()
+     else()
+         list(APPEND MINIZIP_DEF -DMZ_ZIP_NO_CRYPTO)

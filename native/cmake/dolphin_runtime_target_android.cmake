@@ -1,0 +1,22 @@
+if(NOT ANDROID)
+  message(FATAL_ERROR "The Android runtime requires the NDK toolchain")
+endif()
+get_filename_component(_RH_NATIVE "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+# RetroHub owns controller events; Dolphin's Java input frontend belongs to
+# org.dolphinemu and cannot be initialized inside a MAUI application.
+get_target_property(_RH_INPUT_DEFS inputcommon COMPILE_DEFINITIONS)
+list(FILTER _RH_INPUT_DEFS EXCLUDE REGEX "^(-D)?CIFACE_USE_ANDROID$")
+set_property(TARGET inputcommon PROPERTY COMPILE_DEFINITIONS "${_RH_INPUT_DEFS}")
+get_target_property(_RH_INPUT_SOURCES inputcommon SOURCES)
+list(FILTER _RH_INPUT_SOURCES EXCLUDE REGEX "(^|/)GCAdapter[.]cpp$")
+set_property(TARGET inputcommon PROPERTY SOURCES "${_RH_INPUT_SOURCES}")
+target_sources(inputcommon PRIVATE "${_RH_NATIVE}/src/dolphin_android_gc_adapter.cpp")
+target_compile_definitions(audiocommon PRIVATE RH_EMBEDDED_ANDROID)
+add_library(dolphin_runtime SHARED "${_RH_NATIVE}/src/dolphin_host.cpp" "${_RH_NATIVE}/src/dolphin_core.cpp")
+target_link_libraries(dolphin_runtime PRIVATE core uicommon android log)
+target_include_directories(dolphin_runtime PRIVATE "${CMAKE_SOURCE_DIR}/Source/Core"
+  "${CMAKE_BINARY_DIR}/Source/Core" "${_RH_NATIVE}/include" "${_RH_NATIVE}/src")
+target_compile_features(dolphin_runtime PRIVATE cxx_std_23)
+target_compile_definitions(dolphin_runtime PRIVATE RH_EMU_BUILD)
+target_link_options(dolphin_runtime PRIVATE "LINKER:--version-script=${_RH_NATIVE}/src/runtime_android.map")
+set_target_properties(dolphin_runtime PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${_RH_NATIVE}/build/android-arm64")

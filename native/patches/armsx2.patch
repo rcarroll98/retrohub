@@ -1,0 +1,1301 @@
+diff --git a/3rdparty/libzip/lib/compat.h b/3rdparty/libzip/lib/compat.h
+index 49d3aa3..e41c262 100644
+--- a/3rdparty/libzip/lib/compat.h
++++ b/3rdparty/libzip/lib/compat.h
+@@ -100,7 +100,7 @@ typedef char bool;
+ #if !defined(HAVE_SNPRINTF) && defined(HAVE__SNPRINTF)
+ #define snprintf _snprintf
+ #endif
+-#if !defined(HAVE__SNWPRINTF_S)
++#if !defined(HAVE__SNWPRINTF_S) && !defined(__MINGW32__)
+ #define _snwprintf_s(buf, bufsz, len, fmt, ...) (_snwprintf((buf), (len), (fmt), __VA_ARGS__))
+ #endif
+ #if defined(HAVE__STRDUP)
+@@ -176,7 +176,7 @@ typedef long zip_off_t;
+ 
+ #endif
+ 
+-#ifndef HAVE_FTELLO
++#if !defined(HAVE_FTELLO) && !defined(__MINGW32__)
+ #define ftello(s) ((long)ftell((s)))
+ #endif
+ 
+diff --git a/3rdparty/winpixeventruntime/CMakeLists.txt b/3rdparty/winpixeventruntime/CMakeLists.txt
+index 3083867..a9dfe22 100644
+--- a/3rdparty/winpixeventruntime/CMakeLists.txt
++++ b/3rdparty/winpixeventruntime/CMakeLists.txt
+@@ -1,3 +1,13 @@
++# MinGW ld cannot consume the MSVC import library shipped in this tree.
++# Release builds compile PIX markers out; the headers are still included.
++if(MINGW)
++  add_library(WinPixEventRuntime::WinPixEventRuntime INTERFACE IMPORTED GLOBAL)
++  set_target_properties(WinPixEventRuntime::WinPixEventRuntime PROPERTIES
++    INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include"
++  )
++  return()
++endif()
++
+ add_library(WinPixEventRuntime::WinPixEventRuntime UNKNOWN IMPORTED GLOBAL)
+ 
+ if(ARCH_ARM64)
+diff --git a/common/BitUtils.h b/common/BitUtils.h
+index 1255709..dce0332 100644
+--- a/common/BitUtils.h
++++ b/common/BitUtils.h
+@@ -8,7 +8,7 @@
+ #include <bit>
+ #include <cstring>
+ 
+-#ifdef _MSC_VER
++#if defined(_MSC_VER) || defined(__MINGW32__)
+ 
+ #include <intrin.h>
+ 
+diff --git a/common/CMakeLists.txt b/common/CMakeLists.txt
+index 8ba73b2..1395325 100644
+--- a/common/CMakeLists.txt
++++ b/common/CMakeLists.txt
+@@ -138,6 +138,9 @@ if(WIN32)
+ 	if(ARCH_ARM64)
+ 		enable_language(ASM_MARMASM)
+ 		target_sources(common PRIVATE FastJmp.aarch64.asm)
++	elseif(MINGW)
++		enable_language(ASM)
++		target_sources(common PRIVATE FastJmp.S)
+ 	else()
+ 		enable_language(ASM_MASM)
+ 		target_sources(common PRIVATE FastJmp.asm)
+diff --git a/common/CrashHandler.cpp b/common/CrashHandler.cpp
+index a44f07a..51b7b37 100644
+--- a/common/CrashHandler.cpp
++++ b/common/CrashHandler.cpp
+@@ -70,6 +70,11 @@ static bool WriteMinidump(HMODULE hDbgHelp, HANDLE hFile, HANDLE hProcess, DWORD
+ 		return minidump_write_dump(hProcess, process_id, hFile, type, &mei, nullptr, nullptr);
+ 	}
+ 
++#if defined(__MINGW32__)
++	// GCC does not accept this MSVC structured-exception filter. A dump without
++	// the fabricated exception record is enough for the MinGW host.
++	return minidump_write_dump(hProcess, process_id, hFile, type, nullptr, nullptr, nullptr);
++#else
+ 	__try
+ 	{
+ 		RaiseException(EXCEPTION_INVALID_HANDLE, 0, 0, nullptr);
+@@ -81,6 +86,7 @@ static bool WriteMinidump(HMODULE hDbgHelp, HANDLE hFile, HANDLE hProcess, DWORD
+ 	}
+ 
+ 	return true;
++#endif
+ }
+ 
+ static std::wstring s_write_directory;
+diff --git a/common/HeapArray.h b/common/HeapArray.h
+index 367256d..08d4e3a 100644
+--- a/common/HeapArray.h
++++ b/common/HeapArray.h
+@@ -102,7 +102,7 @@ private:
+ 	{
+ 		if constexpr (ALIGNMENT > 0)
+ 		{
+-#ifdef _MSC_VER
++#ifdef _WIN32
+ 			m_data = static_cast<T*>(_aligned_malloc(SIZE * sizeof(T), ALIGNMENT));
+ 			if (!m_data)
+ 				pxFailRel("Memory allocation failed.");
+@@ -122,7 +122,7 @@ private:
+ 	{
+ 		if constexpr (ALIGNMENT > 0)
+ 		{
+-#ifdef _MSC_VER
++#ifdef _WIN32
+ 			_aligned_free(m_data);
+ #else
+ 			std::free(m_data);
+@@ -345,7 +345,7 @@ private:
+ 	{
+ 		if constexpr (alignment > 0)
+ 		{
+-#ifdef _MSC_VER
++#ifdef _WIN32
+ 			m_data = static_cast<T*>(_aligned_realloc(prev_ptr, size * sizeof(T), alignment));
+ 			if (!m_data)
+ 				pxFailRel("Memory allocation failed.");
+@@ -373,7 +373,7 @@ private:
+ 	{
+ 		if constexpr (alignment > 0)
+ 		{
+-#ifdef _MSC_VER
++#ifdef _WIN32
+ 			_aligned_free(m_data);
+ #else
+ 			std::free(m_data);
+diff --git a/common/Linux/LnxHostSys.cpp b/common/Linux/LnxHostSys.cpp
+index 6e3e240..02997a7 100644
+--- a/common/Linux/LnxHostSys.cpp
++++ b/common/Linux/LnxHostSys.cpp
+@@ -78,8 +78,10 @@ std::string HostSys::GetFileMappingName(const char* prefix)
+ #endif
+ }
+ 
+-#if defined(__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+-static int CreateIOSFileBackedSharedMemory(const char* name, size_t size, int shm_errno)
++#if defined(__APPLE__)
++// shm_open is denied inside the Mac sandbox (and on iOS). A file in TMPDIR is
++// the same shared mapping, and the sandbox can write there.
++static int CreateAppleFileBackedSharedMemory(const char* name, size_t size, int shm_errno)
+ {
+ 	const char* tmpdir = std::getenv("TMPDIR");
+ 	if (!tmpdir || tmpdir[0] == '\0')
+@@ -148,8 +150,8 @@ void* HostSys::CreateSharedMemory(const char* name, size_t size)
+ 	if (fd < 0)
+ 	{
+ 		const int shm_errno = errno;
+-#if defined(__APPLE__) && TARGET_OS_IPHONE && !TARGET_OS_SIMULATOR
+-		const int file_fd = CreateIOSFileBackedSharedMemory(name, size, shm_errno);
++#if defined(__APPLE__)
++		const int file_fd = CreateAppleFileBackedSharedMemory(name, size, shm_errno);
+ 		if (file_fd >= 0)
+ 			return reinterpret_cast<void*>(static_cast<intptr_t>(file_fd));
+ #endif
+diff --git a/common/Pcsx2Defs.h b/common/Pcsx2Defs.h
+index b79ab54..48211a6 100644
+--- a/common/Pcsx2Defs.h
++++ b/common/Pcsx2Defs.h
+@@ -77,8 +77,9 @@ static constexpr unsigned int __pagealignsize = 0x1000;
+ //  GCC / Clang Compilers Section
+ // --------------------------------------------------------------------------------------
+ 
+-// SysV ABI passes vector parameters through registers unconditionally.
+-#ifndef _WIN32
++// SysV passes vector parameters in registers. GCC on Windows has no vectorcall
++// keyword and passes vectors by reference; recVTLB adapts generated calls.
++#if !defined(_WIN32) || defined(__MINGW32__)
+ #define __vectorcall
+ #endif
+ 
+@@ -89,8 +90,18 @@ static constexpr unsigned int __pagealignsize = 0x1000;
+ // __forceinline_odr is for member functions that are defined in headers. MSVC can't specify
+ // inline and __forceinline at the same time, but it required to not get ODR errors in GCC.
+ 
++#if defined(__MINGW32__)
++// Windows and WIL headers also consume this spelling. Without C++ inline,
++// their header-defined helpers become duplicate external definitions at link.
++#ifdef __forceinline
++#undef __forceinline
++#endif
++#define __forceinline inline __attribute__((always_inline, unused))
++#define __forceinline_odr __forceinline
++#else
+ #define __forceinline __attribute__((always_inline, unused))
+ #define __forceinline_odr __forceinline inline
++#endif
+ #define __noinline __attribute__((noinline))
+ #define __noreturn __attribute__((noreturn))
+ 
+@@ -103,6 +114,28 @@ static constexpr unsigned int __pagealignsize = 0x1000;
+ 			__builtin_unreachable(); \
+ 	} while (0)
+ 
++// WIL uses the MSVC intrinsic. GCC spells the same builtin __is_convertible.
++#if defined(__MINGW32__) && !defined(__is_convertible_to)
++#define __is_convertible_to(from, to) __is_convertible(from, to)
++#endif
++
++// UCRT MinGW has the Microsoft *_s functions, not the POSIX *_r ones.
++#if defined(__MINGW32__)
++#include <ctime>
++inline struct tm* localtime_r(const std::time_t* timep, struct tm* result)
++{
++	return localtime_s(result, timep) == 0 ? result : nullptr;
++}
++inline struct tm* gmtime_r(const std::time_t* timep, struct tm* result)
++{
++	return gmtime_s(result, timep) == 0 ? result : nullptr;
++}
++inline std::time_t timegm(struct tm* result)
++{
++	return _mkgmtime(result);
++}
++#endif
++
+ #endif
+ 
+ // --------------------------------------------------------------------------------------
+@@ -116,7 +149,14 @@ static constexpr unsigned int __pagealignsize = 0x1000;
+ // from Devel builds is likely useful; but which should be inlined in an optimized Release
+ // environment.
+ //
++#if defined(__MINGW32__)
++// Core .cpp files use __fi on externally called functions too. Preserve their
++// emitted definitions while keeping the Windows SDK's __forceinline spelling
++// genuinely inline above.
++#define __fi __attribute__((always_inline, unused))
++#else
+ #define __fi __forceinline
++#endif
+ #ifdef PCSX2_DEVBUILD
+ #define __ri
+ #else
+diff --git a/common/PrecompiledHeader.h b/common/PrecompiledHeader.h
+index 5b2d49b..5db113d 100644
+--- a/common/PrecompiledHeader.h
++++ b/common/PrecompiledHeader.h
+@@ -6,3 +6,8 @@
+ #include <csignal>
+ #include <cerrno>
+ #include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <cmath>
++#include <algorithm>
++#include <string>
+diff --git a/common/Windows/WinHostSys.cpp b/common/Windows/WinHostSys.cpp
+index bf312d0..6a67c65 100644
+--- a/common/Windows/WinHostSys.cpp
++++ b/common/Windows/WinHostSys.cpp
+@@ -350,7 +350,11 @@ LONG PageFaultHandler::ExceptionHandler(PEXCEPTION_POINTERS exi)
+ bool PageFaultHandler::Install(Error* error)
+ {
+ 	std::unique_lock lock(s_exception_handler_mutex);
+-	pxAssertRel(!s_installed, "Page fault handler has already been installed.");
++	// Embedded hosts keep this DLL loaded across VM lifecycles. The process
++	// handler remains registered after VM memory is released, so reuse it on
++	// subsequent boots rather than registering another vectored handler.
++	if (s_installed)
++		return true;
+ 
+ 	PVOID handle = AddVectoredExceptionHandler(1, ExceptionHandler);
+ 	if (!handle)
+diff --git a/pcsx2/CMakeLists.txt b/pcsx2/CMakeLists.txt
+index 80d1276..6abf609 100644
+--- a/pcsx2/CMakeLists.txt
++++ b/pcsx2/CMakeLists.txt
+@@ -804,7 +804,11 @@ if(USE_OPENGL)
+ 	if(WIN32)
+ 		list(APPEND pcsx2GSSources GS/Renderers/OpenGL/GLContextWGL.cpp)
+ 		list(APPEND pcsx2GSHeaders GS/Renderers/OpenGL/GLContextWGL.h)
+-		target_link_libraries(PCSX2_FLAGS INTERFACE opengl32.lib)
++		if(MINGW)
++			target_link_libraries(PCSX2_FLAGS INTERFACE opengl32)
++		else()
++			target_link_libraries(PCSX2_FLAGS INTERFACE opengl32.lib)
++		endif()
+ 	else()
+ 		# The libretro core builds with X11_API and WAYLAND_API off - it has no
+ 		# window of its own - but it still needs the EGL context class, because
+@@ -989,25 +993,34 @@ if(WIN32)
+ 		GS/Renderers/DX11/D3D11ShaderCache.cpp
+ 		GS/Renderers/DX11/GSDevice11.cpp
+ 		GS/Renderers/DX11/GSTexture11.cpp
+-		GS/Renderers/DX12/D3D12Builders.cpp
+-		GS/Renderers/DX12/D3D12DescriptorHeapManager.cpp
+-		GS/Renderers/DX12/D3D12ShaderCache.cpp
+-		GS/Renderers/DX12/D3D12StreamBuffer.cpp
+-		GS/Renderers/DX12/GSDevice12.cpp
+-		GS/Renderers/DX12/GSTexture12.cpp
+ 	)
+ 	list(APPEND pcsx2GSHeaders
+ 		GS/Renderers/DX11/D3D.h
+ 		GS/Renderers/DX11/D3D11ShaderCache.h
+ 		GS/Renderers/DX11/GSDevice11.h
+ 		GS/Renderers/DX11/GSTexture11.h
+-		GS/Renderers/DX12/D3D12Builders.h
+-		GS/Renderers/DX12/D3D12DescriptorHeapManager.h
+-		GS/Renderers/DX12/D3D12ShaderCache.h
+-		GS/Renderers/DX12/D3D12StreamBuffer.h
+-		GS/Renderers/DX12/GSDevice12.h
+-		GS/Renderers/DX12/GSTexture12.h
++		GS/Renderers/DX11/CD3D11.h
+ 	)
++	# DirectX-Headers returns D3D12 aggregates by hidden pointer on MinGW, and
++	# the RetroHub host asks for DX11. Skip the DX12 device on that toolchain.
++	if(NOT MINGW)
++		list(APPEND pcsx2GSSources
++			GS/Renderers/DX12/D3D12Builders.cpp
++			GS/Renderers/DX12/D3D12DescriptorHeapManager.cpp
++			GS/Renderers/DX12/D3D12ShaderCache.cpp
++			GS/Renderers/DX12/D3D12StreamBuffer.cpp
++			GS/Renderers/DX12/GSDevice12.cpp
++			GS/Renderers/DX12/GSTexture12.cpp
++		)
++		list(APPEND pcsx2GSHeaders
++			GS/Renderers/DX12/D3D12Builders.h
++			GS/Renderers/DX12/D3D12DescriptorHeapManager.h
++			GS/Renderers/DX12/D3D12ShaderCache.h
++			GS/Renderers/DX12/D3D12StreamBuffer.h
++			GS/Renderers/DX12/GSDevice12.h
++			GS/Renderers/DX12/GSTexture12.h
++		)
++	endif()
+ elseif(LINUX)
+ 	list(APPEND pcsx2USBSources
+ 		USB/usb-eyetoy/cam-linux.cpp
+@@ -1880,26 +1893,38 @@ if(WIN32)
+ 		WIL::WIL
+ 		WinPixEventRuntime::WinPixEventRuntime
+ 		D3D12MemAlloc
+-		setupapi.lib
+-		ws2_32.lib
+-		shlwapi.lib
+-		iphlpapi.lib
+-		dsound.lib
+-		dxguid.lib
+-		dinput8.lib
+-		hid.lib
+-		PowrProf.lib
+-		d3dcompiler.lib
+-		dxcompiler.lib
+-		d3d11.lib
+-		d3d12.lib
+-		dxgi.lib
+-		strmiids.lib
+-		opengl32.lib
+-		comsuppw.lib
+-		dwmapi.lib
+-		OneCore.lib
+ 	)
++	if(MINGW)
++		# GNU ld wants the mingw import libraries. dxcompiler is not shipped
++		# with ucrt64; the RetroHub runtime provides DxcCreateInstance.
++		# comsuppw and OneCore are MSVC libraries.
++		target_link_libraries(PCSX2_FLAGS INTERFACE
++			setupapi ws2_32 shlwapi iphlpapi dsound dxguid dinput8 hid powrprof
++			d3dcompiler d3d11 d3d12 dxgi strmiids opengl32 dwmapi
++		)
++	else()
++		target_link_libraries(PCSX2_FLAGS INTERFACE
++			setupapi.lib
++			ws2_32.lib
++			shlwapi.lib
++			iphlpapi.lib
++			dsound.lib
++			dxguid.lib
++			dinput8.lib
++			hid.lib
++			PowrProf.lib
++			d3dcompiler.lib
++			dxcompiler.lib
++			d3d11.lib
++			d3d12.lib
++			dxgi.lib
++			strmiids.lib
++			opengl32.lib
++			comsuppw.lib
++			dwmapi.lib
++			OneCore.lib
++		)
++	endif()
+ elseif(NOT ANDROID AND NOT IOS)
+ 	# Android and iOS have no system libpcap; DEV9 uses Android/AndroidPcapStubs.cpp
+ 	# instead, so they must NOT link PCAP::PCAP. iOS additionally skips
+diff --git a/pcsx2/Config.h b/pcsx2/Config.h
+index b037599..6780fc7 100644
+--- a/pcsx2/Config.h
++++ b/pcsx2/Config.h
+@@ -1881,6 +1881,7 @@ namespace EmuFolders
+ #define CHECK_VU_SIGN_OVERFLOW(vunum) (((vunum) == 0) ? EmuConfig.Cpu.Recompiler.vu0SignOverflow : EmuConfig.Cpu.Recompiler.vu1SignOverflow)
+ #define CHECK_VU_EXACT(vunum) (((vunum) == 0) ? EmuConfig.Cpu.Recompiler.vu0ExactMode : EmuConfig.Cpu.Recompiler.vu1ExactMode) // GameDB vu0/vu1ClampMode 4: mode 3 plus the VU's own arithmetic and status flags -- the adder's guard mask, the divide unit's recurrence and the EFU's series, the multiplier's one-ULP deficit, and the FMAC's saturation ceiling with its MAC U and MAC O.
+ 
++#define CHECK_FPUMULHACK (EmuConfig.Gamefixes.FpuMulHack)
+ #define CHECK_FPU_OVERFLOW (EmuConfig.Cpu.Recompiler.fpuOverflow)
+ #define CHECK_FPU_EXTRA_OVERFLOW (EmuConfig.Cpu.Recompiler.fpuExtraOverflow) // If enabled, Operands are checked for infinities before being used in the FPU recs
+ #define CHECK_FPU_EXTRA_FLAGS 1 // Always enabled now // Sets D/I flags on FPU instructions
+diff --git a/pcsx2/DEV9/Win32/tap-win32.cpp b/pcsx2/DEV9/Win32/tap-win32.cpp
+index a91063b..66de9e6 100644
+--- a/pcsx2/DEV9/Win32/tap-win32.cpp
++++ b/pcsx2/DEV9/Win32/tap-win32.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
+ // SPDX-License-Identifier: GPL-3.0+
+ 
++#include <tchar.h>
+ #include "common/RedtapeWindows.h"
+ #include "common/RedtapeWilCom.h"
+ #include "common/StringUtil.h"
+@@ -15,7 +16,6 @@
+ #include <Netcfgx.h>
+ #include <devguid.h>
+ 
+-#include <tchar.h>
+ #include "tap.h"
+ #include "DEV9/DEV9.h"
+ #include <string>
+diff --git a/pcsx2/DEV9/net.cpp b/pcsx2/DEV9/net.cpp
+index b51f9fb..18730c3 100644
+--- a/pcsx2/DEV9/net.cpp
++++ b/pcsx2/DEV9/net.cpp
+@@ -4,8 +4,9 @@
+ #include <chrono>
+ #include <thread>
+ #include <mutex>
+-#if defined(__POSIX__)
++#if defined(__POSIX__) || defined(__MINGW32__)
+ #include <pthread.h>
++#include <sched.h>
+ #endif
+ 
+ #include "net.h"
+@@ -120,9 +121,9 @@ void InitNet()
+ 
+ 	rx_thread = std::thread(NetRxThread);
+ 
+-#ifdef _WIN32
++#if defined(_WIN32) && !defined(__MINGW32__)
+ 	SetThreadPriority(rx_thread.native_handle(), THREAD_PRIORITY_HIGHEST);
+-#elif defined(__POSIX__)
++#elif defined(__POSIX__) || defined(__MINGW32__)
+ 	int policy = 0;
+ 	sched_param param;
+ 
+diff --git a/pcsx2/GS/GS.cpp b/pcsx2/GS/GS.cpp
+index f17a532..a844ad2 100644
+--- a/pcsx2/GS/GS.cpp
++++ b/pcsx2/GS/GS.cpp
+@@ -44,7 +44,9 @@
+ #ifdef _WIN32
+ 
+ #include "GS/Renderers/DX11/GSDevice11.h"
++#if !defined(__MINGW32__)
+ #include "GS/Renderers/DX12/GSDevice12.h"
++#endif
+ #include "GS/Renderers/DX11/D3D.h"
+ 
+ #endif
+@@ -160,9 +162,14 @@ static bool OpenGSDevice(GSRendererType renderer, bool clear_state_on_fail, bool
+ 			g_gs_device = std::make_unique<GSDevice11>();
+ 			break;
+ 		case RenderAPI::D3D12:
++#if defined(__MINGW32__)
++			Console.Error("D3D12 is not linked in this build.");
++			return false;
++#else
+ 			g_gs_device = std::make_unique<GSDevice12>();
+ 			break;
+ #endif
++#endif
+ #ifdef __APPLE__
+ 		case RenderAPI::Metal:
+ 			g_gs_device = std::unique_ptr<GSDevice>(MakeGSDeviceMTL());
+diff --git a/pcsx2/GS/GSXXH.h b/pcsx2/GS/GSXXH.h
+index 6a06a52..e41fb85 100644
+--- a/pcsx2/GS/GSXXH.h
++++ b/pcsx2/GS/GSXXH.h
+@@ -30,7 +30,7 @@ MULTI_ISA_DEF(void GSXXH3_64_Block(void* hasher, const void* block);)
+ MULTI_ISA_DEF(u32 GSXXH3_64_Update(void* hasher, const void* data, size_t len);)
+ MULTI_ISA_DEF(u64 GSXXH3_64_Digest(void* hasher);)
+ 
+-static inline u64 __forceinline GSXXH3_64bits(const void* data, size_t len)
++static __forceinline_odr u64 GSXXH3_64bits(const void* data, size_t len)
+ {
+ 	// XXH3 has optimized functions for small inputs and they aren't vectorized
+ 	if (len <= XXH3_MIDSIZE_MAX)
+@@ -38,27 +38,27 @@ static inline u64 __forceinline GSXXH3_64bits(const void* data, size_t len)
+ 	return MultiISAFunctions::GSXXH3_64_Long(data, len);
+ }
+ 
+-static inline void __forceinline GSXXH3_block_reset(GSXXH3BlockState& hasher)
++static __forceinline_odr void GSXXH3_block_reset(GSXXH3BlockState& hasher)
+ {
+ 	XXH3_64bits_reset(&hasher.state);
+ 	hasher.pending = nullptr;
+ }
+ 
+ /// Hash the next 256 bytes of the stream, read from `block`.
+-static inline void __forceinline GSXXH3_64bits_block(GSXXH3BlockState* hasher, const void* block)
++static __forceinline_odr void GSXXH3_64bits_block(GSXXH3BlockState* hasher, const void* block)
+ {
+ 	MultiISAFunctions::GSXXH3_64_Block(static_cast<void*>(hasher), block);
+ }
+ 
+ /// Hash the next `len` bytes of the stream, of any length.
+-static inline XXH_errorcode __forceinline GSXXH3_64bits_update(GSXXH3BlockState* hasher, const void* input, size_t len)
++static __forceinline_odr XXH_errorcode GSXXH3_64bits_update(GSXXH3BlockState* hasher, const void* input, size_t len)
+ {
+ 	// XXH3 update has no optimized functions for small inputs
+ 	return static_cast<XXH_errorcode>(MultiISAFunctions::GSXXH3_64_Update(static_cast<void*>(hasher), input, len));
+ }
+ 
+ /// The hash of everything fed so far. The state can take more input afterwards.
+-static inline u64 __forceinline GSXXH3_64bits_digest(GSXXH3BlockState* hasher)
++static __forceinline_odr u64 GSXXH3_64bits_digest(GSXXH3BlockState* hasher)
+ {
+ 	return MultiISAFunctions::GSXXH3_64_Digest(static_cast<void*>(hasher));
+ }
+diff --git a/pcsx2/GS/Renderers/Common/GSFramebufferFetchPolicy.h b/pcsx2/GS/Renderers/Common/GSFramebufferFetchPolicy.h
+index 0a7cd62..7365e80 100644
+--- a/pcsx2/GS/Renderers/Common/GSFramebufferFetchPolicy.h
++++ b/pcsx2/GS/Renderers/Common/GSFramebufferFetchPolicy.h
+@@ -247,6 +247,9 @@ constexpr GSVulkanFramebufferFetchDecision DecideVulkanFramebufferFetch(
+ 	return decision;
+ }
+ 
++// GCC rejects designated initializers that are not in declaration order. The
++// function above is what ships; these asserts document the vendor matrix.
++#if !defined(__MINGW32__)
+ // PowerVR on Imagination's driver: no extension, ordered in tile anyway. On Android, and with the
+ // user's setting as the way back.
+ static_assert(DecideVulkanFramebufferFetch({.any_vendor_trusted = true, .ordered_without_roaa = true}).enabled);
+@@ -306,3 +309,4 @@ static_assert(!DecideVulkanFramebufferFetch({.roaa_available = true, .is_mali =
+ // per-primitive barrier path.
+ static_assert(DecideVulkanFramebufferFetch({.roaa_available = true, .any_vendor_trusted = true}).enabled);
+ static_assert(!DecideVulkanFramebufferFetch({.roaa_available = true}).enabled);
++#endif
+diff --git a/pcsx2/GS/Renderers/DX11/D3D.cpp b/pcsx2/GS/Renderers/DX11/D3D.cpp
+index bc69234..95e30ac 100644
+--- a/pcsx2/GS/Renderers/DX11/D3D.cpp
++++ b/pcsx2/GS/Renderers/DX11/D3D.cpp
+@@ -351,6 +351,10 @@ D3D::VendorID D3D::GetVendorID(IDXGIAdapter1* adapter)
+ 
+ GSRendererType D3D::GetPreferredRenderer()
+ {
++#if defined(__MINGW32__)
++	// DirectX-Headers returns D3D12 aggregates through an out-pointer on MinGW.
++	return GSRendererType::DX11;
++#endif
+ 	const auto factory = CreateFactory(false);
+ 	const auto adapter = GetChosenOrFirstAdapter(factory.get(), GSConfig.Adapter);
+ 
+diff --git a/pcsx2/GS/Renderers/DX11/D3D11ShaderCache.cpp b/pcsx2/GS/Renderers/DX11/D3D11ShaderCache.cpp
+index 959bff9..b85ba54 100644
+--- a/pcsx2/GS/Renderers/DX11/D3D11ShaderCache.cpp
++++ b/pcsx2/GS/Renderers/DX11/D3D11ShaderCache.cpp
+@@ -229,24 +229,24 @@ std::string D3D11ShaderCache::GetCacheBaseFileName(D3D::ShaderModel shader_model
+ D3D11ShaderCache::CacheIndexKey D3D11ShaderCache::GetCacheKey(
+ 	D3D::ShaderType type, const std::string_view shader_code, const D3D_SHADER_MACRO* macros, const char* entry_point)
+ {
+-	union
++	union HashParts
+ 	{
+ 		struct
+ 		{
+-			u64 hash_low;
+-			u64 hash_high;
+-		};
+-		u8 hash[16];
+-	};
++			u64 low;
++			u64 high;
++		} halves;
++		u8 bytes[16];
++	} hash_parts = {};
+ 
+ 	CacheIndexKey key = {};
+ 	key.shader_type = type;
+ 
+ 	MD5Digest digest;
+ 	digest.Update(shader_code.data(), static_cast<u32>(shader_code.length()));
+-	digest.Final(hash);
+-	key.source_hash_low = hash_low;
+-	key.source_hash_high = hash_high;
++	digest.Final(hash_parts.bytes);
++	key.source_hash_low = hash_parts.halves.low;
++	key.source_hash_high = hash_parts.halves.high;
+ 	key.source_length = static_cast<u32>(shader_code.length());
+ 
+ 	if (macros)
+@@ -257,16 +257,16 @@ D3D11ShaderCache::CacheIndexKey D3D11ShaderCache::GetCacheKey(
+ 			digest.Update(macro->Name, std::strlen(macro->Name));
+ 			digest.Update(macro->Definition, std::strlen(macro->Definition));
+ 		}
+-		digest.Final(hash);
+-		key.macro_hash_low = hash_low;
+-		key.macro_hash_high = hash_high;
++		digest.Final(hash_parts.bytes);
++		key.macro_hash_low = hash_parts.halves.low;
++		key.macro_hash_high = hash_parts.halves.high;
+ 	}
+ 
+ 	digest.Reset();
+ 	digest.Update(entry_point, static_cast<u32>(std::strlen(entry_point)));
+-	digest.Final(hash);
+-	key.entry_point_low = hash_low;
+-	key.entry_point_high = hash_high;
++	digest.Final(hash_parts.bytes);
++	key.entry_point_low = hash_parts.halves.low;
++	key.entry_point_high = hash_parts.halves.high;
+ 
+ 	return key;
+ }
+diff --git a/pcsx2/GS/Renderers/DX11/GSDevice11.cpp b/pcsx2/GS/Renderers/DX11/GSDevice11.cpp
+index dc9950b..1980c95 100644
+--- a/pcsx2/GS/Renderers/DX11/GSDevice11.cpp
++++ b/pcsx2/GS/Renderers/DX11/GSDevice11.cpp
+@@ -4,6 +4,7 @@
+ #include "GS.h"
+ #include "GS/GSGL.h"
+ #include "GSDevice11.h"
++#include "CD3D11.h"
+ #include "GS/Renderers/DX11/D3D.h"
+ #include "GS/GSExtra.h"
+ #include "GS/GSPerfMon.h"
+@@ -2255,7 +2256,7 @@ void GSDevice11::SetupOM(OMDepthStencilSelector dssel, OMBlendSelector bsel, u8
+ 
+ 		memset(&bd, 0, sizeof(bd));
+ 
+-		if (bsel.blend.IsEffective(bsel.colormask))
++		if (bsel.packed.blend.IsEffective(bsel.packed.colormask))
+ 		{
+ 			// clang-format off
+ 			static constexpr std::array<D3D11_BLEND, 16> s_d3d11_blend_factors = { {
+@@ -2269,22 +2270,22 @@ void GSDevice11::SetupOM(OMDepthStencilSelector dssel, OMBlendSelector bsel, u8
+ 			} };
+ 			// clang-format on
+ 
+-			bd.RenderTarget[0].BlendEnable = bsel.blend.enable;
+-			bd.RenderTarget[0].BlendOp = s_d3d11_blend_ops[bsel.blend.op];
+-			bd.RenderTarget[0].SrcBlend = s_d3d11_blend_factors[bsel.blend.src_factor];
+-			bd.RenderTarget[0].DestBlend = s_d3d11_blend_factors[bsel.blend.dst_factor];
++			bd.RenderTarget[0].BlendEnable = bsel.packed.blend.enable;
++			bd.RenderTarget[0].BlendOp = s_d3d11_blend_ops[bsel.packed.blend.op];
++			bd.RenderTarget[0].SrcBlend = s_d3d11_blend_factors[bsel.packed.blend.src_factor];
++			bd.RenderTarget[0].DestBlend = s_d3d11_blend_factors[bsel.packed.blend.dst_factor];
+ 			bd.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
+-			bd.RenderTarget[0].SrcBlendAlpha = s_d3d11_blend_factors[bsel.blend.src_factor_alpha];
+-			bd.RenderTarget[0].DestBlendAlpha = s_d3d11_blend_factors[bsel.blend.dst_factor_alpha];
++			bd.RenderTarget[0].SrcBlendAlpha = s_d3d11_blend_factors[bsel.packed.blend.src_factor_alpha];
++			bd.RenderTarget[0].DestBlendAlpha = s_d3d11_blend_factors[bsel.packed.blend.dst_factor_alpha];
+ 		}
+ 
+-		if (bsel.colormask.wr)
++		if (bsel.packed.colormask.wr)
+ 			bd.RenderTarget[0].RenderTargetWriteMask |= D3D11_COLOR_WRITE_ENABLE_RED;
+-		if (bsel.colormask.wg)
++		if (bsel.packed.colormask.wg)
+ 			bd.RenderTarget[0].RenderTargetWriteMask |= D3D11_COLOR_WRITE_ENABLE_GREEN;
+-		if (bsel.colormask.wb)
++		if (bsel.packed.colormask.wb)
+ 			bd.RenderTarget[0].RenderTargetWriteMask |= D3D11_COLOR_WRITE_ENABLE_BLUE;
+-		if (bsel.colormask.wa)
++		if (bsel.packed.colormask.wa)
+ 			bd.RenderTarget[0].RenderTargetWriteMask |= D3D11_COLOR_WRITE_ENABLE_ALPHA;
+ 
+ 		wil::com_ptr_nothrow<ID3D11BlendState> bs;
+diff --git a/pcsx2/GS/Renderers/DX11/GSDevice11.h b/pcsx2/GS/Renderers/DX11/GSDevice11.h
+index d643bab..fbcda87 100644
+--- a/pcsx2/GS/Renderers/DX11/GSDevice11.h
++++ b/pcsx2/GS/Renderers/DX11/GSDevice11.h
+@@ -31,20 +31,21 @@ public:
+ 
+ 	union OMBlendSelector
+ 	{
++		// GCC rejects a constructor-bearing type in an anonymous aggregate.
+ 		struct
+ 		{
+ 			GSHWDrawConfig::ColorMaskSelector colormask;
+ 			u8 pad[3];
+ 			GSHWDrawConfig::BlendState blend;
+-		};
++		} packed;
+ 		u64 key;
+ 
+ 		constexpr OMBlendSelector() : key(0) {}
+ 		constexpr OMBlendSelector(GSHWDrawConfig::ColorMaskSelector colormask_, GSHWDrawConfig::BlendState blend_)
++			: key(0)
+ 		{
+-			key = 0;
+-			colormask = colormask_;
+-			blend = blend_;
++			packed.colormask = colormask_;
++			packed.blend = blend_;
+ 		}
+ 	};
+ 	static_assert(sizeof(OMBlendSelector) == sizeof(u64));
+diff --git a/pcsx2/GS/Renderers/DX11/GSTexture11.cpp b/pcsx2/GS/Renderers/DX11/GSTexture11.cpp
+index e81a627..312e369 100644
+--- a/pcsx2/GS/Renderers/DX11/GSTexture11.cpp
++++ b/pcsx2/GS/Renderers/DX11/GSTexture11.cpp
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: GPL-3.0+
+ 
+ #include "GSDevice11.h"
++#include "CD3D11.h"
+ #include "GSTexture11.h"
+ #include "GS/GSPng.h"
+ #include "GS/GSPerfMon.h"
+diff --git a/pcsx2/GS/Renderers/DX12/D3D12DescriptorHeapManager.cpp b/pcsx2/GS/Renderers/DX12/D3D12DescriptorHeapManager.cpp
+index 8950ea6..b9c00af 100644
+--- a/pcsx2/GS/Renderers/DX12/D3D12DescriptorHeapManager.cpp
++++ b/pcsx2/GS/Renderers/DX12/D3D12DescriptorHeapManager.cpp
+@@ -15,14 +15,20 @@ bool D3D12DescriptorHeapManager::Create(
+ 	D3D12_DESCRIPTOR_HEAP_DESC desc = {type, static_cast<UINT>(num_descriptors),
+ 		shader_visible ? D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE : D3D12_DESCRIPTOR_HEAP_FLAG_NONE};
+ 
+-	HRESULT hr = device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(m_descriptor_heap.put()));
++	HRESULT hr = device->CreateDescriptorHeap(&desc, IID_ID3D12DescriptorHeap, reinterpret_cast<void**>(m_descriptor_heap.put()));
+ 	pxAssertRel(SUCCEEDED(hr), "Create descriptor heap");
+ 	if (FAILED(hr))
+ 		return false;
+ 
++#if defined(__MINGW32__)
++	m_descriptor_heap->GetCPUDescriptorHandleForHeapStart(&m_heap_base_cpu);
++	if (shader_visible)
++		m_descriptor_heap->GetGPUDescriptorHandleForHeapStart(&m_heap_base_gpu);
++#else
+ 	m_heap_base_cpu = m_descriptor_heap->GetCPUDescriptorHandleForHeapStart();
+ 	if (shader_visible)
+ 		m_heap_base_gpu = m_descriptor_heap->GetGPUDescriptorHandleForHeapStart();
++#endif
+ 
+ 	m_num_descriptors = num_descriptors;
+ 	m_descriptor_increment_size = device->GetDescriptorHandleIncrementSize(type);
+@@ -121,15 +127,20 @@ bool D3D12DescriptorAllocator::Create(ID3D12Device* device, D3D12_DESCRIPTOR_HEA
+ {
+ 	const D3D12_DESCRIPTOR_HEAP_DESC desc = {
+ 		type, static_cast<UINT>(num_descriptors), D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE};
+-	const HRESULT hr = device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&m_descriptor_heap));
++	const HRESULT hr = device->CreateDescriptorHeap(&desc, IID_ID3D12DescriptorHeap, reinterpret_cast<void**>(m_descriptor_heap.put()));
+ 	pxAssertRel(SUCCEEDED(hr), "Creating descriptor heap for linear allocator");
+ 	if (FAILED(hr))
+ 		return false;
+ 
+ 	m_num_descriptors = num_descriptors;
+ 	m_descriptor_increment_size = device->GetDescriptorHandleIncrementSize(type);
++#if defined(__MINGW32__)
++	m_descriptor_heap->GetCPUDescriptorHandleForHeapStart(&m_heap_base_cpu);
++	m_descriptor_heap->GetGPUDescriptorHandleForHeapStart(&m_heap_base_gpu);
++#else
+ 	m_heap_base_cpu = m_descriptor_heap->GetCPUDescriptorHandleForHeapStart();
+ 	m_heap_base_gpu = m_descriptor_heap->GetGPUDescriptorHandleForHeapStart();
++#endif
+ 	return true;
+ }
+ 
+diff --git a/pcsx2/GS/Renderers/OpenGL/GLContextWGL.cpp b/pcsx2/GS/Renderers/OpenGL/GLContextWGL.cpp
+index aa66c70..0c1d0ac 100644
+--- a/pcsx2/GS/Renderers/OpenGL/GLContextWGL.cpp
++++ b/pcsx2/GS/Renderers/OpenGL/GLContextWGL.cpp
+@@ -14,12 +14,14 @@
+ 
+ static void* GetProcAddressCallback(const char* name)
+ {
+-	void* addr = wglGetProcAddress(name);
++	// MinGW does not convert a function pointer to void* implicitly.
++	const PROC addr = wglGetProcAddress(name);
+ 	if (addr)
+-		return addr;
++		return reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(addr));
+ 
+ 	// try opengl32.dll
+-	return ::GetProcAddress(GetModuleHandleA("opengl32.dll"), name);
++	return reinterpret_cast<void*>(reinterpret_cast<uintptr_t>(
++		::GetProcAddress(GetModuleHandleA("opengl32.dll"), name)));
+ }
+ 
+ static bool ReloadWGL(HDC dc)
+diff --git a/pcsx2/INISettingsInterface.cpp b/pcsx2/INISettingsInterface.cpp
+index 9d35bbd..631a35c 100644
+--- a/pcsx2/INISettingsInterface.cpp
++++ b/pcsx2/INISettingsInterface.cpp
+@@ -69,10 +69,19 @@ INISettingsInterface::INISettingsInterface(std::string filename)
+ 
+ INISettingsInterface::~INISettingsInterface()
+ {
+-	if (m_dirty)
++	if (m_dirty && !m_filename.empty())
+ 		Save();
+ }
+ 
++std::vector<std::string> INISettingsInterface::GetSectionNames() const
++{
++	CSimpleIniA::TNamesDepend sections;
++	m_ini.GetAllSections(sections);
++	std::vector<std::string> result;
++	for (const auto& section : sections) result.emplace_back(section.pItem);
++	return result;
++}
++
+ bool INISettingsInterface::Load()
+ {
+ 	if (m_filename.empty())
+diff --git a/pcsx2/INISettingsInterface.h b/pcsx2/INISettingsInterface.h
+index 188094d..b7d3d33 100644
+--- a/pcsx2/INISettingsInterface.h
++++ b/pcsx2/INISettingsInterface.h
+@@ -18,6 +18,7 @@ public:
+ 
+ 	const std::string& GetFileName() const { return m_filename; }
+ 	bool IsDirty() const { return m_dirty; }
++	std::vector<std::string> GetSectionNames() const;
+ 
+ 	bool Load();
+ 	bool Save(Error* error = nullptr) override;
+diff --git a/pcsx2/Input/DInputSource.cpp b/pcsx2/Input/DInputSource.cpp
+index 309c54d..21933a8 100644
+--- a/pcsx2/Input/DInputSource.cpp
++++ b/pcsx2/Input/DInputSource.cpp
+@@ -157,7 +157,7 @@ void DInputSource::Shutdown()
+ 	while (!m_controllers.empty())
+ 	{
+ 		const u32 index = static_cast<u32>(m_controllers.size() - 1);
+-		InputManager::OnInputDeviceDisconnected({{.source_type = InputSourceType::DInput, .source_index = index}},
++		InputManager::OnInputDeviceDisconnected(MakeInputBindingKey(InputSourceType::DInput, index),
+ 			GetDeviceIdentifier(index));
+ 		m_controllers.pop_back();
+ 	}
+@@ -268,7 +268,7 @@ void DInputSource::PollEvents()
+ 			if (hr != DI_OK)
+ 			{
+ 				InputManager::OnInputDeviceDisconnected(
+-					{{.source_type = InputSourceType::DInput, .source_index = static_cast<u32>(i)}},
++					MakeInputBindingKey(InputSourceType::DInput, static_cast<u32>(i)),
+ 					GetDeviceIdentifier(static_cast<u32>(i)));
+ 				m_controllers.erase(m_controllers.begin() + i);
+ 				continue;
+diff --git a/pcsx2/Input/InputManager.h b/pcsx2/Input/InputManager.h
+index 6ff2f86..78eaa52 100644
+--- a/pcsx2/Input/InputManager.h
++++ b/pcsx2/Input/InputManager.h
+@@ -96,6 +96,14 @@ union InputBindingKey
+ 		return r;
+ 	}
+ };
++inline InputBindingKey MakeInputBindingKey(InputSourceType type, u32 index)
++{
++	InputBindingKey key = {};
++	key.source_type = type;
++	key.source_index = index;
++	return key;
++}
++
+ static_assert(sizeof(InputBindingKey) == sizeof(u64), "Input binding key is 64 bits");
+ 
+ /// Hashability for InputBindingKey
+diff --git a/pcsx2/Input/SDLInputSource.cpp b/pcsx2/Input/SDLInputSource.cpp
+index f3c6f24..b5c0c42 100644
+--- a/pcsx2/Input/SDLInputSource.cpp
++++ b/pcsx2/Input/SDLInputSource.cpp
+@@ -1547,7 +1547,7 @@ bool SDLInputSource::CloseDevice(SDL_JoystickID joystick_index)
+ 	{
+ 		std::lock_guard lock(m_controllers_key_mutex);
+ 		InputManager::OnInputDeviceDisconnected(
+-			{InputBindingKey{.source_type = InputSourceType::SDL, .source_index = static_cast<u32>(it->player_id)}},
++			{MakeInputBindingKey(InputSourceType::SDL, static_cast<u32>(it->player_id))},
+ 			fmt::format("SDL-{}", it->player_id));
+ 
+ 		if (it->haptic)
+diff --git a/pcsx2/Input/XInputSource.cpp b/pcsx2/Input/XInputSource.cpp
+index 4a8b831..1bba02d 100644
+--- a/pcsx2/Input/XInputSource.cpp
++++ b/pcsx2/Input/XInputSource.cpp
+@@ -493,10 +493,7 @@ void XInputSource::HandleControllerConnection(u32 index)
+ void XInputSource::HandleControllerDisconnection(u32 index)
+ {
+ 	INFO_LOG("XInput controller {} disconnected.", index);
+-	InputManager::OnInputDeviceDisconnected({{
+-												.source_type = InputSourceType::XInput,
+-												.source_index = index,
+-											}},
++	InputManager::OnInputDeviceDisconnected(MakeInputBindingKey(InputSourceType::XInput, index),
+ 		fmt::format("XInput-{}", index));
+ 	m_controllers[index] = {};
+ }
+diff --git a/pcsx2/IopThread/IopThread.h b/pcsx2/IopThread/IopThread.h
+index b4bf05e..b2f0f0e 100644
+--- a/pcsx2/IopThread/IopThread.h
++++ b/pcsx2/IopThread/IopThread.h
+@@ -147,7 +147,7 @@ namespace IopThread
+ 
+ 	// The CPU's spin-wait hint, for the loops that wait for the other thread. It does not sleep or
+ 	// give the core away.
+-	__fi inline void SpinHint() noexcept
++	__forceinline_odr void SpinHint() noexcept
+ 	{
+ #if defined(_MSC_VER) && defined(_M_ARM64)
+ 		__yield();
+diff --git a/pcsx2/Memory.cpp b/pcsx2/Memory.cpp
+index f0c5322..ef3b02c 100644
+--- a/pcsx2/Memory.cpp
++++ b/pcsx2/Memory.cpp
+@@ -92,7 +92,7 @@ namespace HostMemoryMap
+ 	// For debuggers
+ 	extern "C" {
+ #ifdef _WIN32
+-	_declspec(dllexport) uptr EEmem, IOPmem, VUmem;
++	__declspec(dllexport) uptr EEmem, IOPmem, VUmem;
+ #else
+ 	__attribute__((visibility("default"), used)) uptr EEmem, IOPmem, VUmem;
+ #endif
+diff --git a/pcsx2/R5900.h b/pcsx2/R5900.h
+index 1ecfe20..098a965 100644
+--- a/pcsx2/R5900.h
++++ b/pcsx2/R5900.h
+@@ -160,6 +160,10 @@ union GPR_reg64 {
+ union FPRreg {
+ 	double d;
+ 	u64 UD;
++	// Low 32 bits of the slot. The x86 recompiler addresses the architectural
++	// word through these members; on little-endian they overlay UD.
++	float f;
++	u32 UL;
+ 
+ 	u32 Word() const { return g_eeFprSlotsRelocated ? eeFprNarrowBits(UD) : static_cast<u32>(UD); }
+ 	void SetWord(u32 word) { UD = g_eeFprSlotsRelocated ? eeFprWidenBits(word) : word; }
+diff --git a/pcsx2/SPU2/spu2.cpp b/pcsx2/SPU2/spu2.cpp
+index f5ffb42..6a034ff 100644
+--- a/pcsx2/SPU2/spu2.cpp
++++ b/pcsx2/SPU2/spu2.cpp
+@@ -597,7 +597,7 @@ static void DCFilter(float *input)
+ 	input[1] = output[1];
+ }
+ 
+-__forceinline void spu2Output(StereoOut32 out)
++__fi void spu2Output(StereoOut32 out)
+ {
+ 	float conv[2];
+ 
+diff --git a/pcsx2/SPU2/spu2sys.cpp b/pcsx2/SPU2/spu2sys.cpp
+index 15325ac..33fc00d 100644
+--- a/pcsx2/SPU2/spu2sys.cpp
++++ b/pcsx2/SPU2/spu2sys.cpp
+@@ -58,7 +58,7 @@ void SetIrqCallDMA(int core)
+ 	has_to_call_irq_dma[core] = true;
+ }
+ 
+-__forceinline s16* GetMemPtr(u32 addr)
++__fi s16* GetMemPtr(u32 addr)
+ {
+ #ifndef DEBUG_FAST
+ 	// In case you're wondering, this assert is the reason SPU2
+@@ -233,7 +233,7 @@ void V_Voice::Stop()
+ 	ADSR.Phase = V_ADSR::PHASE_STOPPED;
+ }
+ 
+-__forceinline void CounterUpdate(u32 DMAICounter)
++__fi void CounterUpdate(u32 DMAICounter)
+ {
+ 	if (((psxCounters[6].startCycle + psxCounters[6].deltaCycles) - psxRegs.cycle) > (u32)DMAICounter)
+ 	{
+@@ -314,7 +314,7 @@ __forceinline void CheckDMAProgress(int cid)
+ static constexpr uint TickInterval = 768;
+ static constexpr int SanityInterval = 4800;
+ 
+-__forceinline void TimeUpdate(u64 cClocks)
++__fi void TimeUpdate(u64 cClocks)
+ {
+ 	u32 dClocks = cClocks - lClocks;
+ 
+diff --git a/pcsx2/USB/usb-eyetoy/cam-windows.cpp b/pcsx2/USB/usb-eyetoy/cam-windows.cpp
+index c5c1f08..a5b327f 100644
+--- a/pcsx2/USB/usb-eyetoy/cam-windows.cpp
++++ b/pcsx2/USB/usb-eyetoy/cam-windows.cpp
+@@ -15,6 +15,12 @@
+ #include <jpeglib.h>
+ #include <wil/com.h>
+ 
++// DirectShow's DIBSIZE helper is absent from MinGW. DIB rows are padded to
++// 32-bit boundaries, and a negative height denotes a top-down bitmap.
++#ifndef DIBSIZE
++#define DIBSIZE(header) ((((header).biWidth * (header).biBitCount + 31) / 32) * 4 * std::abs((header).biHeight))
++#endif
++
+ #ifdef __clang__
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Wmicrosoft-goto"
+diff --git a/pcsx2/USB/usb-eyetoy/cam-windows.h b/pcsx2/USB/usb-eyetoy/cam-windows.h
+index c6b87e6..ef51bb5 100644
+--- a/pcsx2/USB/usb-eyetoy/cam-windows.h
++++ b/pcsx2/USB/usb-eyetoy/cam-windows.h
+@@ -36,6 +36,11 @@ struct __declspec(uuid("6b652fff-11fe-4fce-92ad-0266b5d7c78f")) ISampleGrabber :
+ 
+ struct __declspec(uuid("c1f400a0-3f08-11d3-9f0b-006008039e37")) SampleGrabber;
+ 
++#if defined(__MINGW32__)
++__CRT_UUID_DECL(ISampleGrabber, 0x6b652fff, 0x11fe, 0x4fce, 0x92, 0xad, 0x02, 0x66, 0xb5, 0xd7, 0xc7, 0x8f)
++__CRT_UUID_DECL(ISampleGrabberCB, 0x0579154a, 0x2b53, 0x4994, 0xb0, 0xd0, 0xe7, 0x73, 0x14, 0x8e, 0xff, 0x85)
++#endif
++
+ #pragma endregion
+ 
+ 
+diff --git a/pcsx2/windows/Optimus.cpp b/pcsx2/windows/Optimus.cpp
+index ada7db6..4013700 100644
+--- a/pcsx2/windows/Optimus.cpp
++++ b/pcsx2/windows/Optimus.cpp
+@@ -7,13 +7,13 @@
+ //This ensures that the nVidia graphics card is used for PCSX2 on an Optimus-enabled system.
+ //302 or higher driver required.
+ extern "C" {
+-	_declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
++	__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
+ }
+ 
+ //This is the equivalent for an AMD system.
+ //13.35 or newer driver required.
+ extern "C" {
+-	_declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
++	__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+ }
+ 
+ #endif
+diff --git a/pcsx2/x86/ix86-32/recVTLB.cpp b/pcsx2/x86/ix86-32/recVTLB.cpp
+index 3152123..d2b28a8 100644
+--- a/pcsx2/x86/ix86-32/recVTLB.cpp
++++ b/pcsx2/x86/ix86-32/recVTLB.cpp
+@@ -223,7 +223,7 @@ namespace vtlb_private
+ 	}
+ } // namespace vtlb_private
+ 
+-static constexpr u32 INDIRECT_DISPATCHER_SIZE = 32;
++static constexpr u32 INDIRECT_DISPATCHER_SIZE = 64;
+ static constexpr u32 INDIRECT_DISPATCHERS_SIZE = 2 * 5 * 2 * INDIRECT_DISPATCHER_SIZE;
+ static u8* m_IndirectDispatchers = nullptr;
+ 
+@@ -273,7 +273,12 @@ static void DynGen_IndirectTlbDispatcher(int mode, int bits, bool sign)
+ {
+ 	// fixup stack
+ #ifdef _WIN32
+-	xSUB(rsp, 32 + 8);
++	const u32 frame_size = 32 + 8
++#if defined(__MINGW32__) && !defined(__clang__)
++		+ ((mode && bits == 4) ? 16 : 0)
++#endif
++		;
++	xSUB(rsp, frame_size);
+ #else
+ 	xSUB(rsp, 8);
+ #endif
+@@ -283,6 +288,15 @@ static void DynGen_IndirectTlbDispatcher(int mode, int bits, bool sign)
+ 		xSUB(arg1regd, 0x80000000);
+ 	xSUB(arg1regd, eax);
+ 
++#if defined(__MINGW32__) && !defined(__clang__)
++	// GCC's Windows ABI passes __m128i by reference, unlike MSVC vectorcall.
++	if (mode && bits == 4)
++	{
++		xMOVAPS(ptr128[rsp + 32], xRegisterSSE::GetArgRegister(1, 0));
++		xLEA(arg2reg, ptr[rsp + 32]);
++	}
++#endif
++
+ 	// jump to the indirect handler, which is a C++ function.
+ 	// [ecx is address, edx is data]
+ 	sptr table = (sptr)vtlbdata.RWFT[bits][mode];
+@@ -320,7 +334,7 @@ static void DynGen_IndirectTlbDispatcher(int mode, int bits, bool sign)
+ 	}
+ 
+ #ifdef _WIN32
+-	xADD(rsp, 32 + 8);
++	xADD(rsp, frame_size);
+ #else
+ 	xADD(rsp, 8);
+ #endif
+@@ -893,7 +907,20 @@ void vtlb_DynGenWrite_Const(u32 bits, bool xmm, u32 addr_const, int value_reg)
+ 			xMOV(arg2reg, xRegister64(value_reg));
+ 		}
+ 
++#if defined(__MINGW32__) && !defined(__clang__)
++		if (bits == 128)
++		{
++			_freeX86reg(arg2regd);
++			xSUB(rsp, 48);
++			xMOVAPS(ptr128[rsp + 32], xRegisterSSE::GetArgRegister(1, 0));
++			xLEA(arg2reg, ptr[rsp + 32]);
++		}
++#endif
+ 		xFastCall(vmv.assumeHandlerGetRaw(szidx, true));
++#if defined(__MINGW32__) && !defined(__clang__)
++		if (bits == 128)
++			xADD(rsp, 48);
++#endif
+ 	}
+ }
+ 
+diff --git a/platforms/android/app/src/main/cpp/CMakeLists.txt b/platforms/android/app/src/main/cpp/CMakeLists.txt
+index eeee0e9..dcf7d01 100644
+--- a/platforms/android/app/src/main/cpp/CMakeLists.txt
++++ b/platforms/android/app/src/main/cpp/CMakeLists.txt
+@@ -84,6 +84,11 @@ add_subdirectory("${ARMSX2_ROOT}/common"   "${CMAKE_BINARY_DIR}/common")
+ add_subdirectory("${ARMSX2_ROOT}/3rdparty/libretro" "${CMAKE_BINARY_DIR}/3rdparty/libretro")
+ add_subdirectory("${ARMSX2_ROOT}/pcsx2"    "${CMAKE_BINARY_DIR}/pcsx2")
+ 
++if(RETROHUB_NATIVE_DIR)
++    include("${RETROHUB_NATIVE_DIR}/cmake/ps2_runtime_target_android.cmake")
++    return()
++endif()
++
+ # Android-only 3rdparty: libadrenotools (custom Vulkan ICD loading for Adreno).
+ # Provides the static `adrenotools` lib linked into emucore plus runtime hook
+ # .so's shipped in the apk's lib/<abi>/.
+diff --git a/updater/CMakeLists.txt b/updater/CMakeLists.txt
+index a6855c8..452b27e 100644
+--- a/updater/CMakeLists.txt
++++ b/updater/CMakeLists.txt
+@@ -10,10 +10,14 @@ target_include_directories(updater PRIVATE .)
+ 
+ if(WIN32)
+ 	target_sources(updater PRIVATE ../pcsx2-qt/VCRuntimeChecker.cpp)
+-	target_link_libraries(updater PRIVATE
+-		LZMA::LZMA
+-		Comctl32.lib
+-	)
++	if(MINGW)
++		target_link_libraries(updater PRIVATE LZMA::LZMA comctl32)
++	else()
++		target_link_libraries(updater PRIVATE
++			LZMA::LZMA
++			Comctl32.lib
++		)
++	endif()
+ 	target_sources(updater PRIVATE
+ 		Windows/WindowsUpdater.cpp
+ 		Windows/resource.h
+diff --git a/common/FastJmp.S b/common/FastJmp.S
+new file mode 100644
+--- /dev/null
++++ b/common/FastJmp.S
+@@ -0,0 +1,58 @@
++/* Windows x64 fastjmp for MinGW. Matches common/FastJmp.asm (rcx/edx ABI). */
++	.text
++	.globl fastjmp_set
++	.globl fastjmp_jmp
++	.align 16
++fastjmp_set:
++	movq (%rsp), %rax
++	movq %rsp, %rdx
++	addq $8, %rdx
++	movq %rax, (%rcx)
++	movq %rbx, 8(%rcx)
++	movq %rdx, 16(%rcx)
++	movq %rbp, 24(%rcx)
++	movq %rsi, 32(%rcx)
++	movq %rdi, 40(%rcx)
++	movq %r12, 48(%rcx)
++	movq %r13, 56(%rcx)
++	movq %r14, 64(%rcx)
++	movq %r15, 72(%rcx)
++	movaps %xmm6, 80(%rcx)
++	movaps %xmm7, 96(%rcx)
++	movaps %xmm8, 112(%rcx)
++	addq $112, %rcx
++	movaps %xmm9, 16(%rcx)
++	movaps %xmm10, 32(%rcx)
++	movaps %xmm11, 48(%rcx)
++	movaps %xmm12, 64(%rcx)
++	movaps %xmm13, 80(%rcx)
++	movaps %xmm14, 96(%rcx)
++	movaps %xmm15, 112(%rcx)
++	xorl %eax, %eax
++	ret
++
++	.align 16
++fastjmp_jmp:
++	movl %edx, %eax
++	movq (%rcx), %rdx
++	movq 8(%rcx), %rbx
++	movq 16(%rcx), %rsp
++	movq 24(%rcx), %rbp
++	movq 32(%rcx), %rsi
++	movq 40(%rcx), %rdi
++	movq 48(%rcx), %r12
++	movq 56(%rcx), %r13
++	movq 64(%rcx), %r14
++	movq 72(%rcx), %r15
++	movaps 80(%rcx), %xmm6
++	movaps 96(%rcx), %xmm7
++	movaps 112(%rcx), %xmm8
++	addq $112, %rcx
++	movaps 16(%rcx), %xmm9
++	movaps 32(%rcx), %xmm10
++	movaps 48(%rcx), %xmm11
++	movaps 64(%rcx), %xmm12
++	movaps 80(%rcx), %xmm13
++	movaps 96(%rcx), %xmm14
++	movaps 112(%rcx), %xmm15
++	jmp *%rdx
+diff --git a/pcsx2/GS/Renderers/DX11/CD3D11.h b/pcsx2/GS/Renderers/DX11/CD3D11.h
+new file mode 100644
+--- /dev/null
++++ b/pcsx2/GS/Renderers/DX11/CD3D11.h
+@@ -0,0 +1,92 @@
++// SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
++// SPDX-License-Identifier: GPL-3.0+
++
++// MinGW's d3d11.h has the C structs. The CD3D11_* helpers live in the MSVC
++// headers. These cover the constructors this tree calls.
++#pragma once
++
++#include <d3d11.h>
++#include <cstring>
++
++struct CD3D11_BOX : D3D11_BOX
++{
++	CD3D11_BOX(LONG box_left, LONG box_top, LONG box_front, LONG box_right, LONG box_bottom, LONG box_back)
++	{
++		left = box_left;
++		top = box_top;
++		front = box_front;
++		right = box_right;
++		bottom = box_bottom;
++		back = box_back;
++	}
++};
++
++// Current MinGW already supplies these descriptor helpers. Only the box
++// above is absent. Enable the older definitions only for legacy SDKs.
++#if defined(RH_LEGACY_MINGW_D3D11_HELPERS)
++struct CD3D11_SHADER_RESOURCE_VIEW_DESC : D3D11_SHADER_RESOURCE_VIEW_DESC
++{
++	CD3D11_SHADER_RESOURCE_VIEW_DESC(D3D11_SRV_DIMENSION view_dimension, DXGI_FORMAT format,
++		UINT first_element, UINT num_elements, UINT flags = 0)
++	{
++		std::memset(this, 0, sizeof(*this));
++		Format = format;
++		ViewDimension = view_dimension;
++		if (view_dimension == D3D11_SRV_DIMENSION_BUFFER)
++		{
++			Buffer.FirstElement = first_element;
++			Buffer.NumElements = num_elements;
++		}
++		else if (view_dimension == D3D11_SRV_DIMENSION_BUFFEREX)
++		{
++			BufferEx.FirstElement = first_element;
++			BufferEx.NumElements = num_elements;
++			BufferEx.Flags = flags;
++		}
++	}
++};
++
++struct CD3D11_RENDER_TARGET_VIEW_DESC : D3D11_RENDER_TARGET_VIEW_DESC
++{
++	CD3D11_RENDER_TARGET_VIEW_DESC(D3D11_RTV_DIMENSION view_dimension, DXGI_FORMAT format,
++		UINT mip_slice, UINT first_array_slice, UINT array_size)
++	{
++		std::memset(this, 0, sizeof(*this));
++		Format = format;
++		ViewDimension = view_dimension;
++		if (view_dimension == D3D11_RTV_DIMENSION_TEXTURE2DARRAY)
++		{
++			Texture2DArray.MipSlice = mip_slice;
++			Texture2DArray.FirstArraySlice = first_array_slice;
++			Texture2DArray.ArraySize = array_size;
++		}
++		else
++		{
++			Texture2D.MipSlice = mip_slice;
++		}
++	}
++};
++
++struct CD3D11_QUERY_DESC : D3D11_QUERY_DESC
++{
++	explicit CD3D11_QUERY_DESC(D3D11_QUERY query, UINT misc_flags = 0)
++	{
++		Query = query;
++		MiscFlags = misc_flags;
++	}
++};
++
++struct CD3D11_BUFFER_DESC : D3D11_BUFFER_DESC
++{
++	CD3D11_BUFFER_DESC(UINT byte_width, UINT bind_flags, D3D11_USAGE usage = D3D11_USAGE_DEFAULT,
++		UINT cpu_access_flags = 0, UINT misc_flags = 0, UINT structure_byte_stride = 0)
++	{
++		ByteWidth = byte_width;
++		Usage = usage;
++		BindFlags = bind_flags;
++		CPUAccessFlags = cpu_access_flags;
++		MiscFlags = misc_flags;
++		StructureByteStride = structure_byte_stride;
++	}
++};
++#endif

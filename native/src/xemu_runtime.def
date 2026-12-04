@@ -1,0 +1,13 @@
+EXPORTS
+qemu_init
+qemu_main_loop
+qemu_cleanup
+qemu_system_suspend_request
+qemu_system_wakeup_request
+qemu_system_powerdown_request
+xemu_settings_set_path
+xemu_settings_load
+xemu_embed_start
+xemu_embed_shutdown
+xemu_embed_pump
+xemu_embed_last_error

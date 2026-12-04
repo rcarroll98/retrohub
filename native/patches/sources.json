@@ -1,0 +1,54 @@
+[
+  {
+    "name": "armsx2",
+    "path": "",
+    "commit": "0632fddd8a7836b552cdcf029c4038259c12e8c2",
+    "patch": "armsx2.patch",
+    "url": "https://github.com/ARMSX2/ARMSX2.git"
+  },
+  {
+    "name": "dolphin",
+    "path": "",
+    "commit": "833d8c05965ac1e2242799d3c9b0e0fadbcbb7f8",
+    "patch": "dolphin.patch",
+    "submodules": [
+      {
+        "name": "dolphin",
+        "path": "Externals/minizip-ng/minizip-ng",
+        "commit": "55db144e03027b43263e5ebcb599bf0878ba58de",
+        "patch": "dolphin-Externals_minizip-ng_minizip-ng.patch",
+        "expected_commit": "55db144e03027b43263e5ebcb599bf0878ba58de"
+      }
+    ],
+    "url": "https://github.com/dolphin-emu/dolphin.git"
+  },
+  {
+    "name": "ppsspp",
+    "path": "",
+    "commit": "fc9ca4d1f78a5d60ae03f3311c6b8ab49273f6a8",
+    "patch": "ppsspp.patch",
+    "url": "https://github.com/hrydgard/ppsspp.git"
+  },
+  {
+    "name": "hakux",
+    "path": "",
+    "commit": "a7cdb5a975e31730d488c47f6f10440b16c1e6f4",
+    "submodules": [
+      {
+        "name": "hakux",
+        "path": "external/fex",
+        "commit": "52018bf46a8279b22bce738548ab3f40db467064",
+        "patch": "hakux-external_fex.patch",
+        "expected_commit": "52018bf46a8279b22bce738548ab3f40db467064"
+      }
+    ],
+    "url": "https://github.com/rfandango/hakuX.git"
+  },
+  {
+    "name": "xemu",
+    "path": "",
+    "commit": "dc10b4cea96e403d30c17ed53551fdaf023bc17f",
+    "patch": "xemu.patch",
+    "url": "https://github.com/xemu-project/xemu.git"
+  }
+]

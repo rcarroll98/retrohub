@@ -1,0 +1,16 @@
+EXPORTS
+rh_emu_create
+rh_emu_start
+rh_emu_resize
+rh_emu_pause
+rh_emu_resume
+rh_emu_stop
+rh_emu_destroy
+rh_emu_last_error
+rh_ps2_start
+rh_ps2_pause
+rh_ps2_resume
+rh_ps2_stop
+rh_ps2_resize
+rh_ps2_state
+rh_ps2_pad_set

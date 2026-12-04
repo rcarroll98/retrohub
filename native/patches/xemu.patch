@@ -1,0 +1,605 @@
+diff --git a/configure b/configure
+index 410bf21..fd41d8e 100755
+--- a/configure
++++ b/configure
+@@ -993,9 +993,15 @@ get_pwd() {
+     fi
+ }
+ 
+-meson="$(cd pyvenv/bin; get_pwd)/meson"
+-if [ -f "$meson$EXESUF" ]; then
+-  meson="$meson$EXESUF"
++# The venv's meson.exe is a freshly generated launcher. Windows application
++# control blocks that file when the build directory is on a removable drive.
++if [ -x /ucrt64/bin/meson.exe ]; then
++  meson=/ucrt64/bin/meson.exe
++else
++  meson="$(cd pyvenv/bin; get_pwd)/meson"
++  if [ -f "$meson$EXESUF" ]; then
++    meson="$meson$EXESUF"
++  fi
+ fi
+ 
+ # Conditionally ensure Sphinx is installed.
+diff --git a/monitor/hmp-target.c b/monitor/hmp-target.c
+index 37dfd7f..f525f7f 100644
+--- a/monitor/hmp-target.c
++++ b/monitor/hmp-target.c
+@@ -152,7 +152,9 @@ void monitor_register_hmp(const char *name, bool info,
+ 
+     while (table->name != NULL) {
+         if (strcmp(table->name, name) == 0) {
+-            g_assert(table->cmd == NULL && table->cmd_info_hrt == NULL);
++            /* A second QOM/HMP init pass hits commands that are already filled. */
++            if (table->cmd != NULL || table->cmd_info_hrt != NULL)
++                return;
+             table->cmd = cmd;
+             return;
+         }
+@@ -168,7 +170,8 @@ void monitor_register_hmp_info_hrt(const char *name,
+ 
+     while (table->name != NULL) {
+         if (strcmp(table->name, name) == 0) {
+-            g_assert(table->cmd == NULL && table->cmd_info_hrt == NULL);
++            if (table->cmd != NULL || table->cmd_info_hrt != NULL)
++                return;
+             table->cmd_info_hrt = handler;
+             return;
+         }
+diff --git a/qom/object.c b/qom/object.c
+index 4f32c1a..b41a833 100644
+--- a/qom/object.c
++++ b/qom/object.c
+@@ -108,8 +108,11 @@ static TypeImpl *type_new(const TypeInfo *info)
+     g_assert(info->name != NULL);
+ 
+     if (type_table_lookup(info->name) != NULL) {
++        /* The Windows xemu DLL registers QOM types twice. Aborting here
++           kills RetroHub. Keep the first registration. */
+         fprintf(stderr, "Registering `%s' which already exists\n", info->name);
+-        abort();
++        g_free(ti);
++        return type_table_lookup(info->name);
+     }
+ 
+     ti->name = g_strdup(info->name);
+diff --git a/scripts/symlink-install-tree.py b/scripts/symlink-install-tree.py
+index b725638..29f9a0c 100644
+--- a/scripts/symlink-install-tree.py
++++ b/scripts/symlink-install-tree.py
+@@ -5,6 +5,7 @@
+ import json
+ import os
+ import shlex
++import shutil
+ import subprocess
+ import sys
+ 
+@@ -27,10 +28,17 @@ def destdir_join(d1: str, d2: str) -> str:
+         raise e
+     try:
+         os.symlink(source, bundle_dest)
+-    except BaseException as e:
+-        if not isinstance(e, OSError) or e.errno != errno.EEXIST:
+-            if os.name == 'nt':
+-                print('Please enable Developer Mode to support soft link '
+-                      'without Administrator permission')
++    except OSError as e:
++        if e.errno == errno.EEXIST:
++            continue
++        if os.name != 'nt':
+             print(f'error making symbolic link {dest}', file=sys.stderr)
+-            raise e
++            raise
++        # Windows without Developer Mode cannot symlink. Files that are not
++        # built yet have nothing to copy; the compile does not need this bundle.
++        if not os.path.exists(source):
++            continue
++        if os.path.isdir(source):
++            shutil.copytree(source, bundle_dest, dirs_exist_ok=True)
++        else:
++            shutil.copy2(source, bundle_dest)
+diff --git a/subprojects/dsp56300/meson.build b/subprojects/dsp56300/meson.build
+index 808b171..22f0728 100644
+--- a/subprojects/dsp56300/meson.build
++++ b/subprojects/dsp56300/meson.build
+@@ -28,7 +28,8 @@ if not fs.exists(lib)
+     message('Downloading dsp56300 @0@ for @1@...'.format(ver, rust_target))
+     run_command(find_program('curl'), '-fsSL', url, '-o', src_archive, check: true)
+   endif
+-  run_command('tar', 'xzf', src_archive, '-C', meson.current_build_dir(), check: true)
++  # msys tar treats a Windows C: path as a remote host when meson spawns it directly.
++  run_command(find_program('python3'), '-c', 'import sys,tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter="data")', src_archive, meson.current_build_dir(), check: true)
+ endif
+ 
+ link_args = []
+diff --git a/ui/xemu.c b/ui/xemu.c
+index 47bb0a9..442e634 100644
+--- a/ui/xemu.c
++++ b/ui/xemu.c
+@@ -123,6 +123,41 @@ static QEMUTimer *vblank_timer;
+ static QemuThread vblank_thread;
+ static bool qemu_exiting;
+ static int exit_status;
++static QemuThread g_qemu_thread;
++static void *g_xemu_embed_view;
++static int g_xemu_embed;
++static int g_xemu_booted;
++static int g_embed_pump_depth;
++static int g_embed_display_pending;
++static char g_xemu_embed_error[512];
++
++/* Embedded host API. */
++int xemu_embed_start(int argc, char **argv, void *view);
++void xemu_embed_shutdown(void);
++void xemu_embed_pump(void);
++const char *xemu_embed_last_error(void);
++
++
++#ifdef __APPLE__
++/* Implemented beside the RetroHub host. The view is an NSView, never a UIView. */
++extern void *xemu_cocoa_embed_view(void *host_view);
++extern void xemu_cocoa_embed_sync(void);
++extern void xemu_cocoa_embed_quiesce(void);
++extern void xemu_cocoa_embed_detach(void);
++extern void xemu_cocoa_embed_close(void);
++#endif
++
++static int xemu_fail(const char *msg)
++{
++    if (msg && msg[0]) {
++        snprintf(g_xemu_embed_error, sizeof g_xemu_embed_error, "%s", msg);
++        fprintf(stderr, "%s\n", msg);
++    }
++    if (g_xemu_embed)
++        return -1;
++    exit(1);
++    return -1;
++}
+ 
+ void tcg_register_init_ctx(void); // tcg.c
+ 
+@@ -913,6 +948,15 @@ static bool event_watch_callback(void *userdata, SDL_Event *event)
+ {
+     struct xemu_console *scon = (struct xemu_console *)userdata;
+ 
++    /* Standalone xemu draws from this watch because SDL_PollEvent blocks
++       inside a live resize. The embedded pump already draws every turn.
++       Cocoa delivers RESIZED/EXPOSED from inside NSWindow setFrame, and
++       gl_render_frame takes the display lock and swaps on that same stack.
++       Fullscreen grows the host, the pump calls setContentSize, and that
++       nested swap deadlocks the main thread against the emulator thread. */
++    if (g_xemu_embed)
++        return true;
++
+     if (event->type == SDL_EVENT_WINDOW_RESIZED) {
+ #ifdef _WIN32
+         if (win32_dxgi_present_is_active()) {
+@@ -997,7 +1041,7 @@ static void poll_events(struct xemu_console *scon)
+     xemu_main_loop_unlock();
+ }
+ 
+-static void display_very_early_init(DisplayOptions *o)
++static int display_very_early_init(DisplayOptions *o)
+ {
+ #ifdef __linux__
+     /* SDL3 falls back to XWayland on compositors without fifo-v1 [1],
+@@ -1010,9 +1054,7 @@ static void display_very_early_init(DisplayOptions *o)
+ #endif
+ 
+     if (!SDL_Init(SDL_INIT_VIDEO)) {
+-        fprintf(stderr, "Failed to initialize SDL video subsystem: %s\n",
+-                SDL_GetError());
+-        exit(1);
++        return xemu_fail("Failed to initialize SDL video subsystem");
+     }
+ 
+ #ifdef SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR /* only available since SDL 2.0.8 */
+@@ -1076,22 +1118,80 @@ static void display_very_early_init(DisplayOptions *o)
+ 
+     SDL_WindowFlags window_flags = (SDL_WindowFlags)(SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+ 
+-    // Create main window
++    // Create main window. A host view draws into that view instead of a new app window.
++#ifdef __APPLE__
++    if (g_xemu_embed_view) {
++        void *embed = xemu_cocoa_embed_view(g_xemu_embed_view);
++        SDL_PropertiesID props;
++        if (!embed) {
++            g_free(title);
++            SDL_Quit();
++            return xemu_fail("xemu could not use the play view.");
++        }
++        props = SDL_CreateProperties();
++        SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
++        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, window_width);
++        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, window_height);
++        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_OPENGL_BOOLEAN, true);
++        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
++        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true);
++        SDL_SetPointerProperty(props, SDL_PROP_WINDOW_CREATE_COCOA_VIEW_POINTER, embed);
++        m_window = SDL_CreateWindowWithProperties(props);
++        SDL_DestroyProperties(props);
++    } else
++#elif defined(_WIN32)
++    if (g_xemu_embed_view) {
++        HWND hwnd = (HWND)g_xemu_embed_view;
++        RECT rect;
++        int width = window_width;
++        int height = window_height;
++        SDL_PropertiesID props;
++        /* The play view is an owned topmost popup. Wrapping it keeps the
++           picture in RetroHub. A new SDL window would leave that popup gray. */
++        if (!IsWindow(hwnd)) {
++            g_free(title);
++            SDL_Quit();
++            return xemu_fail("xemu could not use the play view.");
++        }
++        if (GetClientRect(hwnd, &rect) && rect.right > 0 && rect.bottom > 0) {
++            width = rect.right;
++            height = rect.bottom;
++        }
++        props = SDL_CreateProperties();
++        SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
++        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width);
++        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height);
++        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_OPENGL_BOOLEAN, true);
++        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
++        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_BORDERLESS_BOOLEAN, true);
++        /* SDL clears WS_EX_TOPMOST unless this is set, and WinUI then covers the view. */
++        SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_ALWAYS_ON_TOP_BOOLEAN, true);
++        SDL_SetPointerProperty(props, SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER, hwnd);
++        m_window = SDL_CreateWindowWithProperties(props);
++        SDL_DestroyProperties(props);
++    } else
++#endif
+     m_window = SDL_CreateWindow(
+         title, window_width, window_height,
+         window_flags);
+     if (m_window == NULL) {
+         fprintf(stderr, "Failed to create main window: %s\n", SDL_GetError());
+         SDL_Quit();
+-        exit(1);
++        return xemu_fail("Failed to create main window");
+     }
+     g_free(title);
+-    SDL_SetWindowMinimumSize(m_window, min_window_width, min_window_height);
++#ifdef _WIN32
++    /* A minimum size or recenter moves the host popup off the play view. */
++    if (!g_xemu_embed_view)
++#endif
++    {
++        SDL_SetWindowMinimumSize(m_window, min_window_width, min_window_height);
+ 
+-    const SDL_DisplayMode *disp_mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(m_window));
+-    if (disp_mode && (disp_mode->w < window_width || disp_mode->h < window_height)) {
+-        SDL_SetWindowSize(m_window, min_window_width, min_window_height);
+-        SDL_SetWindowPosition(m_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
++        const SDL_DisplayMode *disp_mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(m_window));
++        if (disp_mode && (disp_mode->w < window_width || disp_mode->h < window_height)) {
++            SDL_SetWindowSize(m_window, min_window_width, min_window_height);
++            SDL_SetWindowPosition(m_window, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED);
++        }
+     }
+ 
+     m_context = SDL_GL_CreateContext(m_window);
+@@ -1112,7 +1212,7 @@ static void display_very_early_init(DisplayOptions *o)
+             m_window);
+         SDL_DestroyWindow(m_window);
+         SDL_Quit();
+-        exit(1);
++        return xemu_fail("Unable to create OpenGL context");
+     }
+ 
+     int width, height, channels = 0;
+@@ -1121,7 +1221,13 @@ static void display_very_early_init(DisplayOptions *o)
+     if (icon_data) {
+         SDL_Surface *icon = SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA32, icon_data, width*4);
+         if (icon) {
++#ifdef __APPLE__
++            /* SDL_SetWindowIcon calls -[NSApplication setApplicationIconImage:]
++               and replaces RetroHub's Dock, title-bar, and process icon. */
++            (void)icon;
++#else
+             SDL_SetWindowIcon(m_window, icon);
++#endif
+         }
+         // Note: Retaining the memory allocated by stbi_load. It's used in place
+         // by the SDL surface.
+@@ -1137,6 +1243,7 @@ static void display_very_early_init(DisplayOptions *o)
+     // Initialize offscreen rendering context now
+     nv2a_context_init();
+     SDL_GL_MakeCurrent(NULL, NULL);
++    return 0;
+ }
+ 
+ static void display_early_init(DisplayOptions *o)
+@@ -1238,7 +1345,17 @@ static void display_finalize(void)
+ #endif
+     SDL_GL_MakeCurrent(NULL, NULL);
+     SDL_GL_DestroyContext(m_context);
+-    SDL_DestroyWindow(m_window);
++    m_context = NULL;
++#ifdef __APPLE__
++    /* The picture lives in the play view, not in this hidden window.
++       Detach it before SDL closes the window so close does not resize
++       the host or release the view twice. */
++    xemu_cocoa_embed_detach();
++#endif
++    if (m_window) {
++        SDL_DestroyWindow(m_window);
++        m_window = NULL;
++    }
+     SDL_Quit();
+ }
+ 
+@@ -1331,30 +1448,34 @@ static void init_sdl_app_metadata(void)
+                                "https://xemu.app");
+ }
+ 
+-int main(int argc, char **argv)
++static int xemu_main(int argc, char **argv)
+ {
+     QemuThread thread;
+ 
+     setlocale(LC_NUMERIC, "C");
+ 
+ #ifdef _WIN32
+-    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+-        // Launched with a console. If stdout and stderr are not associated with
+-        // an output stream, redirect to parent console.
+-        if (_fileno(stdout) == -2) {
+-            freopen("CONOUT$", "w+", stdout);
+-        }
+-        if (_fileno(stderr) == -2) {
+-            freopen("CONOUT$", "w+", stderr);
+-        }
+-    } else {
+-        // Launched without a console. Redirect stdout and stderr to a log file.
+-        HANDLE logfile = CreateFileA("xemu.log",
+-            GENERIC_WRITE, FILE_SHARE_WRITE|FILE_SHARE_READ,
+-            NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+-        if (logfile != INVALID_HANDLE_VALUE) {
+-            freopen("xemu.log", "a", stdout);
+-            freopen("xemu.log", "a", stderr);
++    /* RetroHub already owns this process. Redirecting stdout here would
++       replace the app's log with xemu.log. */
++    if (!g_xemu_embed) {
++        if (AttachConsole(ATTACH_PARENT_PROCESS)) {
++            // Launched with a console. If stdout and stderr are not associated with
++            // an output stream, redirect to parent console.
++            if (_fileno(stdout) == -2) {
++                freopen("CONOUT$", "w+", stdout);
++            }
++            if (_fileno(stderr) == -2) {
++                freopen("CONOUT$", "w+", stderr);
++            }
++        } else {
++            // Launched without a console. Redirect stdout and stderr to a log file.
++            HANDLE logfile = CreateFileA("xemu.log",
++                GENERIC_WRITE, FILE_SHARE_WRITE|FILE_SHARE_READ,
++                NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
++            if (logfile != INVALID_HANDLE_VALUE) {
++                freopen("xemu.log", "a", stdout);
++                freopen("xemu.log", "a", stderr);
++            }
+         }
+     }
+ 
+@@ -1383,12 +1504,14 @@ int main(int argc, char **argv)
+ 
+     if (!xemu_settings_load()) {
+         const char *err_msg = xemu_settings_get_error_message();
+-        fprintf(stderr, "%s", err_msg);
+-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
+-            "Failed to load xemu config file", err_msg,
+-            m_window);
++        fprintf(stderr, "%s", err_msg ? err_msg : "");
++        if (!g_xemu_embed) {
++            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,
++                "Failed to load xemu config file", err_msg,
++                m_window);
++        }
+         SDL_Quit();
+-        exit(1);
++        return xemu_fail(err_msg ? err_msg : "Failed to load xemu config file");
+     }
+     atexit(xemu_settings_save);
+ 
+@@ -1398,12 +1521,14 @@ int main(int argc, char **argv)
+     }
+ #endif
+ 
+-    display_very_early_init(NULL);
++    if (display_very_early_init(NULL) != 0)
++        return -1;
+ 
+     qemu_sem_init(&display_init_sem, 0);
+     qemu_sem_init(&display_shutdown_sem, 0);
+     qemu_thread_create(&thread, "qemu_main", qemu_main,
+                        NULL, QEMU_THREAD_JOINABLE);
++    g_qemu_thread = thread;
+     qemu_sem_wait(&display_init_sem);
+ 
+     gui_grab = 0;
+@@ -1423,6 +1548,11 @@ int main(int argc, char **argv)
+     xemu_input_init();
+     xemu_main_loop_unlock();
+ 
++    g_xemu_booted = 1;
++    fprintf(stderr, "xemu: core started\n");
++    if (g_xemu_embed)
++        return 0;
++
+     struct xemu_console *scon = &scon_list[0];
+     while (!qatomic_read(&qemu_exiting)) {
+         poll_events(scon);
+@@ -1434,6 +1564,114 @@ int main(int argc, char **argv)
+     return exit_status;
+ }
+ 
++/* Keep the executable entry separate: MinGW inserts a constructor runner
++ * into main(). A DLL has already run its constructors at load time, so an
++ * embedded start must call xemu_main directly to avoid initializing twice. */
++int main(int argc, char **argv)
++{
++    return xemu_main(argc, argv);
++}
++
++static void xemu_embed_finish_display(void)
++{
++    if (!g_embed_display_pending)
++        return;
++    g_embed_display_pending = 0;
++    display_finalize();
++#ifdef __APPLE__
++    xemu_cocoa_embed_close();
++#endif
++    g_xemu_embed = 0;
++}
++
++void xemu_embed_pump(void)
++{
++    struct xemu_console *scon;
++    if (!g_xemu_booted || qatomic_read(&qemu_exiting)) {
++        /* A stop that began inside this pump finishes only after the
++           pump that called into it has unwound, so SDL_DestroyWindow is
++           not running under SDL_PollEvent. */
++        if (g_embed_display_pending && g_embed_pump_depth == 0)
++            xemu_embed_finish_display();
++        return;
++    }
++    g_embed_pump_depth++;
++    scon = &scon_list[0];
++    poll_events(scon);
++    if (g_embed_display_pending) {
++        g_embed_pump_depth--;
++        if (g_embed_pump_depth == 0)
++            xemu_embed_finish_display();
++        return;
++    }
++    gl_render_frame(scon);
++#ifdef __APPLE__
++    /* setContentSize posts windowDidResize before it returns. Updating the
++       NSOpenGLContext from inside that notification deadlocks when this
++       thread still has the context current. The next pump binds it again. */
++    SDL_GL_MakeCurrent(NULL, NULL);
++    if (g_embed_display_pending) {
++        g_embed_pump_depth--;
++        if (g_embed_pump_depth == 0)
++            xemu_embed_finish_display();
++        return;
++    }
++    xemu_cocoa_embed_sync();
++#endif
++    g_embed_pump_depth--;
++}
++
++void xemu_embed_shutdown(void)
++{
++    if (!g_xemu_booted)
++        return;
++    /* qemu_exiting alone does not leave qemu_main_loop. Joining here
++       without a shutdown request waits forever and the UI never paints
++       again. Drop the GL context first so the emulator thread is not
++       blocked on a context this thread still owns. */
++    g_xemu_booted = 0;
++#if defined(__APPLE__) || defined(_WIN32)
++    /* The emulator thread blocks while this thread still owns the context. */
++    SDL_GL_MakeCurrent(NULL, NULL);
++#endif
++#ifdef __APPLE__
++    xemu_cocoa_embed_quiesce();
++#endif
++    fprintf(stderr, "xemu: stop\n");
++    shutdown_action = SHUTDOWN_ACTION_POWEROFF;
++    qemu_system_shutdown_request(SHUTDOWN_CAUSE_HOST_UI);
++    qatomic_set(&qemu_exiting, true);
++    qemu_sem_post(&display_shutdown_sem);
++    qemu_thread_join(&g_qemu_thread);
++    fprintf(stderr, "xemu: core stopped\n");
++    qemu_sem_destroy(&display_init_sem);
++    qemu_sem_destroy(&display_shutdown_sem);
++    g_embed_display_pending = 1;
++    if (g_embed_pump_depth > 0)
++        return;
++    xemu_embed_finish_display();
++}
++
++int xemu_embed_start(int argc, char **argv, void *view)
++{
++    if (g_xemu_booted)
++        return 0;
++    /* A previous stop leaves this set. The next session's vblank loop
++       would exit immediately if it stayed true. */
++    qatomic_set(&qemu_exiting, false);
++    g_embed_display_pending = 0;
++    g_embed_pump_depth = 0;
++    g_xemu_embed = 1;
++    g_xemu_embed_view = view;
++    g_xemu_embed_error[0] = 0;
++    return xemu_main(argc, argv) == 0;
++}
++
++const char *xemu_embed_last_error(void)
++{
++    return g_xemu_embed_error;
++}
++
+ void xemu_eject_disc(Error **errp)
+ {
+     Error *error = NULL;
+diff --git a/util/module.c b/util/module.c
+index 1aa2079..76d938b 100644
+--- a/util/module.c
++++ b/util/module.c
+@@ -72,12 +72,18 @@ void register_module_init(void (*fn)(void), module_init_type type)
+     ModuleEntry *e;
+     ModuleTypeList *l;
+ 
++    l = find_type(type);
++    /* The Windows DLL invokes some constructors twice. A second entry
++       makes module_call_init run the registrar again, and QEMU aborts. */
++    QTAILQ_FOREACH(e, l, node) {
++        if (e->init == fn)
++            return;
++    }
++
+     e = g_malloc0(sizeof(*e));
+     e->init = fn;
+     e->type = type;
+ 
+-    l = find_type(type);
+-
+     QTAILQ_INSERT_TAIL(l, e, node);
+ }
+ 
+diff --git a/util/qemu-thread-win32.c b/util/qemu-thread-win32.c
+index ca2e0b5..d336000 100644
+--- a/util/qemu-thread-win32.c
++++ b/util/qemu-thread-win32.c
+@@ -226,7 +226,23 @@ int qemu_sem_timedwait(QemuSemaphore *sem, int ms)
+ void qemu_sem_wait(QemuSemaphore *sem)
+ {
+     assert(sem->initialized);
+-    if (WaitForSingleObject(sem->sema, INFINITE) != WAIT_OBJECT_0) {
++    /* xemu's display thread SendMessages the play window while the UI
++       thread waits here. WaitForSingleObject does not dispatch those
++       messages, so startup deadlocks. Pump until the semaphore is posted. */
++    for (;;) {
++        HANDLE handle = sem->sema;
++        DWORD rc = MsgWaitForMultipleObjects(1, &handle, FALSE, INFINITE, QS_ALLINPUT);
++        if (rc == WAIT_OBJECT_0) {
++            return;
++        }
++        if (rc == WAIT_OBJECT_0 + 1) {
++            MSG msg;
++            while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
++                TranslateMessage(&msg);
++                DispatchMessageW(&msg);
++            }
++            continue;
++        }
+         error_exit(GetLastError(), __func__);
+     }
+ }

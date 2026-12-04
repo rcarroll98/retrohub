@@ -1,0 +1,31 @@
+diff --git a/FEXCore/Source/CMakeLists.txt b/FEXCore/Source/CMakeLists.txt
+index dd8e4aa..0b32fce 100644
+--- a/FEXCore/Source/CMakeLists.txt
++++ b/FEXCore/Source/CMakeLists.txt
+@@ -149,7 +149,7 @@ add_custom_command(
+   OUTPUT "${OUTPUT_NAME}" "${OUTPUT_DISPATCHER_NAME}"
+   DEPENDS "${INPUT_NAME}"
+   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../Scripts/json_ir_generator.py"
+-  COMMAND "python3" "${CMAKE_CURRENT_SOURCE_DIR}/../Scripts/json_ir_generator.py"
++  COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../Scripts/json_ir_generator.py"
+     "${INPUT_NAME}" "${OUTPUT_NAME}" "${OUTPUT_DISPATCHER_NAME}")
+ 
+ set_source_files_properties(${OUTPUT_NAME} PROPERTIES GENERATED TRUE)
+@@ -161,7 +161,7 @@ add_custom_command(
+   OUTPUT "${OUTPUT_IR_DOC}"
+   DEPENDS "${INPUT_NAME}"
+   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../Scripts/json_ir_doc_generator.py"
+-  COMMAND "python3" "${CMAKE_CURRENT_SOURCE_DIR}/../Scripts/json_ir_doc_generator.py"
++  COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../Scripts/json_ir_doc_generator.py"
+     "${INPUT_NAME}" "${OUTPUT_IR_DOC}")
+ 
+ set_source_files_properties(${OUTPUT_IR_NAME} PROPERTIES GENERATED TRUE)
+@@ -187,7 +187,7 @@ add_custom_command(
+   OUTPUT "${OUTPUT_MAN_NAME}"
+   DEPENDS "${INPUT_CONFIG_NAME}"
+   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../Scripts/config_generator.py"
+-  COMMAND "python3" "${CMAKE_CURRENT_SOURCE_DIR}/../Scripts/config_generator.py" "${INPUT_CONFIG_NAME}" "${OUTPUT_CONFIG_NAME}" "${OUTPUT_MAN_NAME}"
++  COMMAND "${Python_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../Scripts/config_generator.py" "${INPUT_CONFIG_NAME}" "${OUTPUT_CONFIG_NAME}" "${OUTPUT_MAN_NAME}"
+   "${OUTPUT_CONFIG_OPTION_NAME}")
+ 
+ add_custom_command(

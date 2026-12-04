@@ -1,0 +1,84 @@
+# Building RetroHub
+
+Install the .NET SDK specified by `dotnet/global.json`. Shared logic tests need
+no ROMs, firmware, or native emulator binaries:
+
+```sh
+dotnet test dotnet/RetroHub.Sync.Tests/RetroHub.Sync.Tests.csproj --filter "FullyQualifiedName!~EmulatorNativeTests&FullyQualifiedName!~HostProofTests"
+```
+
+## Native dependencies
+
+The excluded native/host tests currently assume a Mac-style `cc` compiler and SDL
+host setup. An unfiltered Windows run has eight failures from that setup; the
+filtered shared suite passed 350 tests on this publishing snapshot.
+
+```sh
+python native/tools/fetch-emulator-sources.py
+```
+
+This checks out the revisions in `native/patches/sources.json`, initializes their
+submodules, and applies the integration patches. The default destination is the
+ignored `retro/third_party` dependency workspace, matching the current native
+build scripts. Existing directories are preserved, not overwritten.
+
+Native builds require CMake, Ninja, Git, Python, and platform C/C++ toolchains.
+Some scripts have local toolchain defaults; supply their parameters or adjust
+paths for your machine. A clean clone is source, not a ready-to-run game bundle.
+
+Windows scripts are `native/build-pcsx2-windows.ps1`,
+`native/build-ppsspp-windows.ps1`, `native/build-dolphin-windows.ps1`, and
+`native/build-main-windows.ps1`. See `native/XEMU_WINDOWS.md` for xemu setup.
+`native/build-android.ps1` accepts `-Sdk`, `-Ndk`, and `-Java` paths.
+The Mac host proof is in `runtime/host`.
+
+## Windows
+
+Install the MAUI Windows build dependencies and build the native DLLs into
+`dotnet/RetroHub.App/Platforms/Windows/libs/x64` before gameplay testing.
+
+```powershell
+dotnet build dotnet/RetroHub.App/RetroHub.App.csproj -f net10.0-windows10.0.19041.0 -r win-x64 -c Release
+```
+
+See `WINDOWS_INSTALLER.md` for installer and background-sync setup.
+
+## Android ARM64
+
+Install the Android SDK/NDK, a suitable Java SDK, and the MAUI Android workload.
+Build native libraries using `native/build-android.ps1` before the APK.
+
+```powershell
+dotnet workload install maui-android
+dotnet build dotnet/RetroHub.App/RetroHub.App.csproj -f net10.0-android -r android-arm64 -c Debug -p:RetroHubIncludeAndroid=true
+adb install -r dotnet/RetroHub.App/bin/Debug/net10.0-android/android-arm64/local.retrohub.app-Signed.apk
+```
+
+Set `AndroidSdkDirectory` and `JavaSdkDirectory` when they are not detected
+automatically. `install -r` updates the app without clearing its data.
+
+## Mac Catalyst
+
+On a Mac, install Xcode, the matching MAUI workload, and native runtime libraries
+for the Mac's architecture:
+
+```sh
+dotnet workload install maui-maccatalyst
+dotnet build dotnet/RetroHub.App/RetroHub.App.csproj -t:Run -f net10.0-maccatalyst
+```
+
+Mac Catalyst cannot be built or runtime-verified from Windows. Current Windows
+and Android checks do not establish current Mac compatibility.
+
+## Linux / Steam Deck
+
+This MAUI project has no native Linux target. A separate Linux frontend or a
+tested compatibility-layer deployment is needed. Copying source does not create
+a Linux executable.
+
+## Optional GitHub Actions
+
+The shared-test workflow template is in docs/ci/shared-tests.yml. To enable it,
+copy it into .github/workflows/shared-tests.yml using a GitHub sign-in with
+workflow permission. The initial public source upload does not enable Actions.
+

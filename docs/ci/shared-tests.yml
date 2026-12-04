@@ -1,0 +1,19 @@
+name: Shared logic
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: dotnet/global.json
+      - name: Test shared logic without platform-native hosts
+        run: dotnet test dotnet/RetroHub.Sync.Tests/RetroHub.Sync.Tests.csproj --filter "FullyQualifiedName!~EmulatorNativeTests&FullyQualifiedName!~HostProofTests"

@@ -1,0 +1,950 @@
+diff --git a/Data/Sys/GameSettings/GLM.ini b/Data/Sys/GameSettings/GLM.ini
+index 7dd15d8..9590033 100644
+--- a/Data/Sys/GameSettings/GLM.ini
++++ b/Data/Sys/GameSettings/GLM.ini
+@@ -2,6 +2,8 @@
+ 
+ [Core]
+ # Values set here will override the main Dolphin settings.
++# Luigi's Mansion is sensitive to CPU/GPU desynchronization, including its intro.
++CPUThread = False
+ 
+ [OnFrame]
+ # Add memory patches to be applied every frame here.
+diff --git a/Externals/liblzma/config.h b/Externals/liblzma/config.h
+index 91d4410..56796c9 100644
+--- a/Externals/liblzma/config.h
++++ b/Externals/liblzma/config.h
+@@ -285,8 +285,10 @@
+    declarations. */
+ #define HAVE_VISIBILITY 1
+ 
+-/* Define to 1 if you have the `wcwidth' function. */
+-#define HAVE_WCWIDTH 1
++/* MinGW headers hide wcwidth unless _XOPEN_SOURCE is set, and GCC 15
++   rejects the implicit declaration. Column width is unused by Dolphin.
++   The tuklib check uses defined(HAVE_WCWIDTH), so the macro must be absent. */
++/* #undef HAVE_WCWIDTH */
+ 
+ /* Define to 1 if the system has the type `_Bool'. */
+ #define HAVE__BOOL 1
+diff --git a/Externals/libusb/CMakeLists.txt b/Externals/libusb/CMakeLists.txt
+index c5325bf..d320d2a 100644
+--- a/Externals/libusb/CMakeLists.txt
++++ b/Externals/libusb/CMakeLists.txt
+@@ -9,7 +9,12 @@ add_library(usb STATIC EXCLUDE_FROM_ALL
+ 
+ set_target_properties(usb PROPERTIES VERSION 1.0.26)
+ if(WIN32)
+-  target_include_directories(usb BEFORE PUBLIC libusb/libusb PRIVATE libusb/msvc)
++  if(MSVC)
++    target_include_directories(usb BEFORE PUBLIC libusb/libusb PRIVATE libusb/msvc)
++  else()
++    # msvc/config.h rejects GCC. The generated header is the MinGW one.
++    target_include_directories(usb BEFORE PUBLIC libusb/libusb PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
++  endif()
+ else()
+ target_include_directories(usb
+   # turns out other projects also have "config.h", so make sure the
+diff --git a/Source/CMakeLists.txt b/Source/CMakeLists.txt
+index cdfabd3..cbba952 100644
+--- a/Source/CMakeLists.txt
++++ b/Source/CMakeLists.txt
+@@ -8,6 +8,8 @@ if(CMAKE_SYSTEM_NAME MATCHES "Windows")
+   add_definitions(-DUNICODE)
+   add_definitions(-D_UNICODE)
+   add_definitions(-DWIN32_LEAN_AND_MEAN)
++  # MinGW defaults to Windows 7. Dolphin uses Win8 device notifications and Win10 DXGI.
++  add_definitions(-D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DNTDDI_VERSION=0x0A00000C)
+   add_definitions(-D_SCL_SECURE_NO_WARNINGS)
+   add_definitions(-D_CRT_SECURE_NO_WARNINGS)
+   add_definitions(-D_CRT_SECURE_NO_DEPRECATE)
+diff --git a/Source/Core/AudioCommon/CMakeLists.txt b/Source/Core/AudioCommon/CMakeLists.txt
+index 04ad967..4598f02 100644
+--- a/Source/Core/AudioCommon/CMakeLists.txt
++++ b/Source/Core/AudioCommon/CMakeLists.txt
+@@ -13,6 +13,10 @@ add_library(audiocommon
+   WaveFile.h
+ )
+ 
++if(MINGW)
++  target_include_directories(audiocommon PRIVATE "C:/Users/rcarr/dev/retro/native/compat")
++endif()
++
+ if(ENABLE_CUBEB)
+   message(STATUS "Cubeb found, enabling Cubeb sound backend")
+   target_sources(audiocommon PRIVATE
+diff --git a/Source/Core/AudioCommon/OpenSLESStream.cpp b/Source/Core/AudioCommon/OpenSLESStream.cpp
+index 3fc71e7..941e496 100644
+--- a/Source/Core/AudioCommon/OpenSLESStream.cpp
++++ b/Source/Core/AudioCommon/OpenSLESStream.cpp
+@@ -38,12 +38,19 @@ void OpenSLESStream::PushSamples(SLAndroidSimpleBufferQueueItf bq)
+ 
+ bool OpenSLESStream::Init()
+ {
++#if defined(RH_EMBEDDED_ANDROID)
++  // The embedding app has no Dolphin Java AudioUtils class. OpenSL ES can
++  // resample this standard stereo stream to the hardware output rate.
++  const SLuint32 sample_rate = 48000;
++  m_frames_per_buffer = 256;
++#else
+   JNIEnv* env = IDCache::GetEnvForThread();
+   jclass audio_utils = IDCache::GetAudioUtilsClass();
+   const SLuint32 sample_rate =
+       env->CallStaticIntMethod(audio_utils, IDCache::GetAudioUtilsGetSampleRate());
+   m_frames_per_buffer =
+       env->CallStaticIntMethod(audio_utils, IDCache::GetAudioUtilsGetFramesPerBuffer());
++#endif
+ 
+   INFO_LOG_FMT(AUDIO, "OpenSLES configuration: {} Hz, {} frames per buffer", sample_rate,
+                m_frames_per_buffer);
+diff --git a/Source/Core/AudioCommon/WASAPIStream.cpp b/Source/Core/AudioCommon/WASAPIStream.cpp
+index 9571b17..91aeaa1 100644
+--- a/Source/Core/AudioCommon/WASAPIStream.cpp
++++ b/Source/Core/AudioCommon/WASAPIStream.cpp
+@@ -10,7 +10,18 @@
+ #include <audioclient.h>
+ #include <mmdeviceapi.h>
+ #include <functiondiscoverykeys_devpkey.h>
++#include <propidl.h>
+ #include <wil/resource.h>
++
++// MinGW's WIL does not define unique_prop_variant unless _MSC_EXTENSIONS is set.
++struct ScopedPropVariant : PROPVARIANT
++{
++  ScopedPropVariant() { PropVariantInit(this); }
++  ~ScopedPropVariant() { PropVariantClear(this); }
++  PROPVARIANT* addressof() { return this; }
++  ScopedPropVariant(const ScopedPropVariant&) = delete;
++  ScopedPropVariant& operator=(const ScopedPropVariant&) = delete;
++};
+ // clang-format on
+ 
+ #include <thread>
+@@ -122,7 +133,7 @@ static void ForEachNamedDevice(const std::function<bool(ComPtr<IMMDevice>, std::
+     if (!HandleWinAPI("Failed to initialize IPropertyStore", result))
+       continue;
+ 
+-    wil::unique_prop_variant device_name;
++    ScopedPropVariant device_name;
+     device_properties->GetValue(PKEY_Device_FriendlyName, device_name.addressof());
+ 
+     if (!callback(std::move(device), TStrToUTF8(device_name.pwszVal)))
+@@ -206,7 +217,7 @@ bool WASAPIStream::SetRunning(bool running)
+     if (!HandleWinAPI("Failed to initialize IPropertyStore", result))
+       return false;
+ 
+-    wil::unique_prop_variant device_name;
++    ScopedPropVariant device_name;
+     device_properties->GetValue(PKEY_Device_FriendlyName, device_name.addressof());
+ 
+     INFO_LOG_FMT(AUDIO, "Using audio endpoint '{}'", TStrToUTF8(device_name.pwszVal));
+@@ -214,7 +225,10 @@ bool WASAPIStream::SetRunning(bool running)
+     ComPtr<IAudioClient> audio_client;
+ 
+     // Get IAudioDevice
+-    result = device->Activate(__uuidof(IAudioClient), CLSCTX_INPROC_SERVER, nullptr, &audio_client);
++    void* raw_client = nullptr;
++    result = device->Activate(__uuidof(IAudioClient), CLSCTX_INPROC_SERVER, nullptr, &raw_client);
++    if (SUCCEEDED(result))
++      audio_client.Attach(static_cast<IAudioClient*>(raw_client));
+ 
+     if (!HandleWinAPI("Failed to activate IAudioClient", result))
+       return false;
+@@ -250,8 +264,10 @@ bool WASAPIStream::SetRunning(bool running)
+         return false;
+ 
+       // Get IAudioDevice
+-      result =
+-          device->Activate(__uuidof(IAudioClient), CLSCTX_INPROC_SERVER, nullptr, &audio_client);
++      void* raw_client = nullptr;
++      result = device->Activate(__uuidof(IAudioClient), CLSCTX_INPROC_SERVER, nullptr, &raw_client);
++      if (SUCCEEDED(result))
++        audio_client.Attach(static_cast<IAudioClient*>(raw_client));
+ 
+       if (!HandleWinAPI("Failed to reactivate IAudioClient", result))
+         return false;
+diff --git a/Source/Core/AudioCommon/WASAPIStream.h b/Source/Core/AudioCommon/WASAPIStream.h
+index ba058c7..4235a68 100644
+--- a/Source/Core/AudioCommon/WASAPIStream.h
++++ b/Source/Core/AudioCommon/WASAPIStream.h
+@@ -7,6 +7,7 @@
+ 
+ // clang-format off
+ #include <windows.h>
++#include <tchar.h>
+ #include <mmreg.h>
+ #include <objbase.h>
+ #include <wil/resource.h>
+diff --git a/Source/Core/Common/CMakeLists.txt b/Source/Core/Common/CMakeLists.txt
+index c94c3e2..ea51835 100644
+--- a/Source/Core/Common/CMakeLists.txt
++++ b/Source/Core/Common/CMakeLists.txt
+@@ -212,14 +212,26 @@ if (APPLE)
+     ${IOK_LIBRARY}
+   )
+ elseif(WIN32)
+-  target_link_libraries(common
+-  PRIVATE
+-    kernel32.lib
+-    shlwapi.lib
+-    winmm.lib
+-  )
+-  if (_M_X86_64)
+-    target_link_libraries(common PRIVATE opengl32.lib)
++  if(MSVC)
++    target_link_libraries(common
++    PRIVATE
++      kernel32.lib
++      shlwapi.lib
++      winmm.lib
++    )
++    if (_M_X86_64)
++      target_link_libraries(common PRIVATE opengl32.lib)
++    endif()
++  else()
++    target_link_libraries(common
++    PRIVATE
++      kernel32
++      shlwapi
++      winmm
++    )
++    if (_M_X86_64)
++      target_link_libraries(common PRIVATE opengl32)
++    endif()
+   endif()
+ elseif (ANDROID)
+   target_link_libraries(common
+@@ -374,6 +386,11 @@ if(ENABLE_LLVM)
+   endif()
+ endif()
+ 
++if(NOT MSVC)
++  # watcher.hpp uses try/catch. The rest of Dolphin is built with -fno-exceptions.
++  set_source_files_properties(FilesystemWatcher.cpp PROPERTIES COMPILE_OPTIONS "-fexceptions")
++endif()
++
+ if(UNIX)
+   # Posix networking code needs to be fixed for Windows
+   add_executable(traversal_server TraversalServer.cpp)
+@@ -393,7 +410,9 @@ elseif(WIN32)
+     "${CMAKE_BINARY_DIR}/build_info.txt"
+     )
+ 
+-  target_link_libraries(common PRIVATE "-INCLUDE:enableCompatPatches")
++  if(MSVC)
++    target_link_libraries(common PRIVATE "-INCLUDE:enableCompatPatches")
++  endif()
+ endif()
+ 
+ if(MSVC)
+diff --git a/Source/Core/Common/CommonFuncs.h b/Source/Core/Common/CommonFuncs.h
+index b9238da..53628a3 100644
+--- a/Source/Core/Common/CommonFuncs.h
++++ b/Source/Core/Common/CommonFuncs.h
+@@ -21,19 +21,20 @@
+   }
+ 
+ #else  // WIN32
+-// Function Cross-Compatibility
++// MSVC has no POSIX names for these. MinGW already provides them, and
++// `#define stat _stat64` redefines the MinGW struct _stat64.
++#ifdef _MSC_VER
+ #define strcasecmp _stricmp
+ #define strncasecmp _strnicmp
+ #define unlink _unlink
+ #define vscprintf _vscprintf
+-
+-// 64 bit offsets for Windows
+ #define fseeko _fseeki64
+ #define ftello _ftelli64
+ #define atoll _atoi64
+ #define stat _stat64
+ #define fstat _fstat64
+ #define fileno _fileno
++#endif
+ 
+ extern "C" {
+ __declspec(dllimport) void __stdcall DebugBreak(void);
+diff --git a/Source/Core/Common/CompatPatches.cpp b/Source/Core/Common/CompatPatches.cpp
+index 91394e9..59cd194 100644
+--- a/Source/Core/Common/CompatPatches.cpp
++++ b/Source/Core/Common/CompatPatches.cpp
+@@ -19,6 +19,7 @@
+ typedef NTSTATUS(NTAPI* PRTL_HEAP_COMMIT_ROUTINE)(IN PVOID Base, IN OUT PVOID* CommitAddress,
+                                                   IN OUT PSIZE_T CommitSize);
+ 
++#if !defined(__MINGW32__)
+ typedef struct _RTL_HEAP_PARAMETERS
+ {
+   ULONG Length;
+@@ -33,6 +34,7 @@ typedef struct _RTL_HEAP_PARAMETERS
+   PRTL_HEAP_COMMIT_ROUTINE CommitRoutine;
+   SIZE_T Reserved[2];
+ } RTL_HEAP_PARAMETERS, *PRTL_HEAP_PARAMETERS;
++#endif
+ 
+ typedef PVOID (*RtlCreateHeap_t)(_In_ ULONG Flags, _In_opt_ PVOID HeapBase,
+                                  _In_opt_ SIZE_T ReserveSize, _In_opt_ SIZE_T CommitSize,
+@@ -134,7 +136,8 @@ static void CompatPatchesInstall(LdrWatcher* watcher)
+                       // crash if applied before module initialization (i.e. called on the Ldr
+                       // callout path).
+                       auto patcher = ImportPatcher(event.base_address);
+-                      patcher.PatchIAT("kernel32.dll", "HeapCreate", HeapCreateLow4GB);
++                      patcher.PatchIAT("kernel32.dll", "HeapCreate",
++                                       reinterpret_cast<void*>(HeapCreateLow4GB));
+                     }});
+ }
+ 
+diff --git a/Source/Core/Common/FileUtil.cpp b/Source/Core/Common/FileUtil.cpp
+index 50d6b03..2f1af74 100644
+--- a/Source/Core/Common/FileUtil.cpp
++++ b/Source/Core/Common/FileUtil.cpp
+@@ -33,6 +33,7 @@
+ #include <commdlg.h>  // for GetSaveFileName
+ #include <direct.h>   // getcwd
+ #include <io.h>
++#include <share.h>    // _SH_DENYNO for MinGW
+ #include <objbase.h>  // guid stuff
+ #include <shellapi.h>
+ #include <shlwapi.h>
+diff --git a/Source/Core/Common/HRWrap.cpp b/Source/Core/Common/HRWrap.cpp
+index 54fda4a..3f8e49d 100644
+--- a/Source/Core/Common/HRWrap.cpp
++++ b/Source/Core/Common/HRWrap.cpp
+@@ -3,15 +3,25 @@
+ 
+ #include "HRWrap.h"
+ 
++#include <windows.h>
++
++#include "Common/StringUtil.h"
++
+ namespace Common
+ {
+ std::string GetHResultMessage(HRESULT hr)
+ {
+-  auto err = winrt::hresult_error(hr);
+-  return winrt::to_string(err.message());
+-}
+-std::string GetHResultMessage(const winrt::hresult& hr)
+-{
+-  return GetHResultMessage(hr.value);
++  wchar_t* buffer = nullptr;
++  const DWORD length = FormatMessageW(
++      FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
++      nullptr, static_cast<DWORD>(hr), 0, reinterpret_cast<LPWSTR>(&buffer), 0, nullptr);
++  if (length == 0 || buffer == nullptr)
++    return "Unknown error";
++  std::wstring message(buffer, length);
++  LocalFree(buffer);
++  while (!message.empty() &&
++         (message.back() == L'\n' || message.back() == L'\r' || message.back() == L' '))
++    message.pop_back();
++  return WStringToUTF8(message);
+ }
+ }  // namespace Common
+diff --git a/Source/Core/Common/HRWrap.h b/Source/Core/Common/HRWrap.h
+index 9fefc35..d912087 100644
+--- a/Source/Core/Common/HRWrap.h
++++ b/Source/Core/Common/HRWrap.h
+@@ -5,8 +5,14 @@
+ 
+ #include <fmt/format.h>
+ #include <string>
+-#include <winerror.h>
+-#include <winrt/base.h>
++
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <windows.h>
+ 
+ #include "Common/CommonTypes.h"
+ 
+@@ -35,13 +41,3 @@ struct fmt::formatter<Common::HRWrap>
+   }
+ };
+ 
+-template <>
+-struct fmt::formatter<winrt::hresult>
+-{
+-  constexpr auto parse(fmt::format_parse_context& ctx) { return ctx.begin(); }
+-  template <typename FormatContext>
+-  auto format(const winrt::hresult& hr, FormatContext& ctx) const
+-  {
+-    return fmt::format_to(ctx.out(), "{} ({:#010x})", Common::GetHResultMessage(hr), hr.value);
+-  }
+-};
+diff --git a/Source/Core/Common/IOFile.cpp b/Source/Core/Common/IOFile.cpp
+index 9402da1..e631392 100644
+--- a/Source/Core/Common/IOFile.cpp
++++ b/Source/Core/Common/IOFile.cpp
+@@ -8,6 +8,7 @@
+ 
+ #ifdef _WIN32
+ #include <io.h>
++#include <share.h>
+ 
+ #include "Common/CommonFuncs.h"
+ #include "Common/StringUtil.h"
+diff --git a/Source/Core/Common/StringUtil.cpp b/Source/Core/Common/StringUtil.cpp
+index 6a49847..b8a049f 100644
+--- a/Source/Core/Common/StringUtil.cpp
++++ b/Source/Core/Common/StringUtil.cpp
+@@ -849,7 +849,7 @@ std::u16string UTF8ToUTF16(std::string_view input)
+ // This is a replacement for path::u8path, which is deprecated starting with C++20.
+ std::filesystem::path StringToPath(std::string_view path)
+ {
+-#ifdef _MSC_VER
++#if defined(_WIN32)
+   return std::filesystem::path(UTF8ToWString(path));
+ #else
+   return std::filesystem::path(path);
+@@ -860,7 +860,7 @@ std::filesystem::path StringToPath(std::string_view path)
+ // path::u8string returns std::u8string starting with C++20, which is annoying to convert.
+ std::string PathToString(const std::filesystem::path& path)
+ {
+-#ifdef _MSC_VER
++#if defined(_WIN32)
+   return WStringToUTF8(path.native());
+ #else
+   return path.native();
+diff --git a/Source/Core/Common/StringUtil.h b/Source/Core/Common/StringUtil.h
+index 6140437..9afa3d2 100644
+--- a/Source/Core/Common/StringUtil.h
++++ b/Source/Core/Common/StringUtil.h
+@@ -258,12 +258,12 @@ inline std::wstring UTF8ToTStr(std::string_view str)
+ #else
+ inline std::string TStrToUTF8(std::string_view str)
+ {
+-  return str;
++  return std::string(str);
+ }
+ 
+ inline std::string UTF8ToTStr(std::string_view str)
+ {
+-  return str;
++  return std::string(str);
+ }
+ #endif
+ 
+diff --git a/Source/Core/Common/Thread.cpp b/Source/Core/Common/Thread.cpp
+index 8f8f691..2c7fe62 100644
+--- a/Source/Core/Common/Thread.cpp
++++ b/Source/Core/Common/Thread.cpp
+@@ -48,7 +48,13 @@ int CurrentThreadId()
+ 
+ void SetThreadAffinity(std::thread::native_handle_type thread, u32 mask)
+ {
++#ifdef _MSC_VER
+   SetThreadAffinityMask(thread, mask);
++#else
++  // This MinGW is the POSIX thread model, so native_handle is a pthread, not a HANDLE.
++  (void)thread;
++  (void)mask;
++#endif
+ }
+ 
+ void SetCurrentThreadAffinity(u32 mask)
+@@ -84,6 +90,7 @@ static void SetCurrentThreadNameViaException(const char* name)
+   info.dwThreadID = static_cast<DWORD>(-1);
+   info.dwFlags = 0;
+ 
++#ifdef _MSC_VER
+   __try
+   {
+     RaiseException(MS_VC_EXCEPTION, 0, sizeof(info) / sizeof(ULONG_PTR), (ULONG_PTR*)&info);
+@@ -91,6 +98,11 @@ static void SetCurrentThreadNameViaException(const char* name)
+   __except (EXCEPTION_CONTINUE_EXECUTION)
+   {
+   }
++#else
++  // MinGW has no MSVC SEH. SetThreadDescription below still names the thread.
++  (void)info;
++  (void)MS_VC_EXCEPTION;
++#endif
+ }
+ 
+ static void SetCurrentThreadNameViaApi(const char* name)
+diff --git a/Source/Core/Common/TimeUtil.cpp b/Source/Core/Common/TimeUtil.cpp
+index fa47e23..86aca85 100644
+--- a/Source/Core/Common/TimeUtil.cpp
++++ b/Source/Core/Common/TimeUtil.cpp
+@@ -14,7 +14,7 @@ namespace Common
+ std::optional<std::tm> LocalTime(std::time_t time)
+ {
+   std::tm local_time;
+-#ifdef _MSC_VER
++#if defined(_MSC_VER) || defined(__MINGW32__)
+   if (localtime_s(&local_time, &time) != 0)
+ #else
+   if (localtime_r(&time, &local_time) == nullptr)
+diff --git a/Source/Core/Common/Timer.cpp b/Source/Core/Common/Timer.cpp
+index cd98bb3..80fae2f 100644
+--- a/Source/Core/Common/Timer.cpp
++++ b/Source/Core/Common/Timer.cpp
+@@ -100,6 +100,7 @@ void Timer::IncreaseResolution()
+   // This is best-effort (i.e. the call may fail on older versions of Windows, where such throttling
+   // doesn't exist, anyway), and we don't bother reverting once set.
+   // This adjusts behavior on CPUs with "performance" and "efficiency" cores
++#if defined(_MSC_VER)
+   PROCESS_POWER_THROTTLING_STATE PowerThrottling{};
+   PowerThrottling.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+   PowerThrottling.ControlMask =
+@@ -107,6 +108,7 @@ void Timer::IncreaseResolution()
+   PowerThrottling.StateMask = 0;
+   SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &PowerThrottling,
+                         sizeof(PowerThrottling));
++#endif
+ 
+   // Not actually sure how useful this is these days.. :')
+   timeBeginPeriod(TIMER_RESOLUTION_MS);
+diff --git a/Source/Core/Common/WindowsDevice.cpp b/Source/Core/Common/WindowsDevice.cpp
+index dc7d4ad..a70c7fb 100644
+--- a/Source/Core/Common/WindowsDevice.cpp
++++ b/Source/Core/Common/WindowsDevice.cpp
+@@ -90,7 +90,7 @@ NullTerminatedStringList<WCHAR> GetDeviceInterfaceList(LPGUID iface_class_guid,
+   }
+ }
+ 
+-static __callback DWORD OnDevicesChanged(_In_ HCMNOTIFICATION notify_handle, _In_opt_ PVOID context,
++static DWORD CALLBACK OnDevicesChanged(_In_ HCMNOTIFICATION notify_handle, _In_opt_ PVOID context,
+                                          _In_ CM_NOTIFY_ACTION action,
+                                          _In_reads_bytes_(event_data_size)
+                                              PCM_NOTIFY_EVENT_DATA event_data,
+diff --git a/Source/Core/Common/WindowsDevice.h b/Source/Core/Common/WindowsDevice.h
+index 8de1b6b..9b3ecd4 100644
+--- a/Source/Core/Common/WindowsDevice.h
++++ b/Source/Core/Common/WindowsDevice.h
+@@ -3,6 +3,13 @@
+ 
+ #pragma once
+ 
++#if defined(_WIN32) && !defined(_MSC_VER)
++#undef WINVER
++#undef _WIN32_WINNT
++#define WINVER 0x0A00
++#define _WIN32_WINNT 0x0A00
++#endif
++
+ #ifdef _WIN32
+ 
+ #include <iterator>
+diff --git a/Source/Core/Common/x64CPUDetect.cpp b/Source/Core/Common/x64CPUDetect.cpp
+index d1e9d53..ee6a187 100644
+--- a/Source/Core/Common/x64CPUDetect.cpp
++++ b/Source/Core/Common/x64CPUDetect.cpp
+@@ -56,15 +56,35 @@ static u64 xgetbv(u32 index)
+ 
+ #else
+ 
++#if defined(_MSC_VER)
+ constexpr u32 XCR_XFEATURE_ENABLED_MASK = _XCR_XFEATURE_ENABLED_MASK;
+ 
+ static u64 xgetbv(u32 index)
+ {
+   return _xgetbv(index);
+ }
++#else
++// MinGW does not provide the MSVC xcr/cpuid intrinsics this file uses.
++constexpr u32 XCR_XFEATURE_ENABLED_MASK = 0;
++
++static inline void __cpuidex(int info[4], int function_id, int subfunction_id)
++{
++  __asm__("cpuid"
++          : "=a"(info[0]), "=b"(info[1]), "=c"(info[2]), "=d"(info[3])
++          : "a"(function_id), "c"(subfunction_id));
++}
++
++static u64 xgetbv(u32 index)
++{
++  u32 eax, edx;
++  __asm__ __volatile__("xgetbv" : "=a"(eax), "=d"(edx) : "c"(index));
++  return ((u64)edx << 32) | eax;
++}
++#endif
+ 
+ static void WarnIfRunningUnderEmulation()
+ {
++#if defined(_MSC_VER)
+   // Starting with win11, arm64 windows can run x64 processes under emulation.
+   // This detects such a scenario and informs the user they probably want to run a native build.
+   PROCESS_MACHINE_INFORMATION info{};
+@@ -84,6 +104,9 @@ static void WarnIfRunningUnderEmulation()
+   // we can assume it is arm64.
+   PanicAlertFmtT("This build of Dolphin is not natively compiled for your CPU.\n"
+                  "Please run the ARM64 build of Dolphin for a better experience.");
++#else
++  // GetProcessInformation is not declared by this MinGW. Native x64 is the only build we ship.
++#endif
+ }
+ 
+ #endif  // ifdef _WIN32
+diff --git a/Source/Core/Core/CMakeLists.txt b/Source/Core/Core/CMakeLists.txt
+index 56c8dba..25577ca 100644
+--- a/Source/Core/Core/CMakeLists.txt
++++ b/Source/Core/Core/CMakeLists.txt
+@@ -775,9 +775,12 @@ if(WIN32)
+   target_link_libraries(core PUBLIC
+     videod3d
+     videod3d12
+-    setupapi.lib
+-    iphlpapi.lib
+   )
++  if(MSVC)
++    target_link_libraries(core PUBLIC setupapi.lib iphlpapi.lib)
++  else()
++    target_link_libraries(core PUBLIC setupapi iphlpapi)
++  endif()
+   target_compile_definitions(core PRIVATE "-D_WINSOCK_DEPRECATED_NO_WARNINGS")
+ elseif(APPLE)
+   target_sources(core PRIVATE
+diff --git a/Source/Core/Core/HW/EXI/BBA/BuiltIn.cpp b/Source/Core/Core/HW/EXI/BBA/BuiltIn.cpp
+index 9a96c2b..f45e342 100644
+--- a/Source/Core/Core/HW/EXI/BBA/BuiltIn.cpp
++++ b/Source/Core/Core/HW/EXI/BBA/BuiltIn.cpp
+@@ -9,7 +9,7 @@
+ #include "SFML/Network/Socket.hpp"
+ 
+ #ifdef _WIN32
+-#include <ws2ipdef.h>
++#include <ws2tcpip.h>
+ #else
+ #include <sys/select.h>
+ #include <sys/socket.h>
+diff --git a/Source/Core/Core/HW/GCPad.cpp b/Source/Core/Core/HW/GCPad.cpp
+index 188882c..16782c1 100644
+--- a/Source/Core/Core/HW/GCPad.cpp
++++ b/Source/Core/Core/HW/GCPad.cpp
+@@ -3,12 +3,80 @@
+ 
+ #include "Core/HW/GCPad.h"
+ 
++#include <atomic>
++#include <cstdint>
++#include <cstdio>
++
+ #include "Common/Common.h"
+ #include "Core/HW/GCPadEmu.h"
+ #include "InputCommon/ControllerEmu/ControlGroup/ControlGroup.h"
+ #include "InputCommon/GCPadStatus.h"
+ #include "InputCommon/InputConfig.h"
+ 
++// RetroHub draws into a view that cannot become key. Dolphin's SDL backend
++// therefore drops DualSense presses before this poll. GameController still
++// has the sample; port 1 (pad index 0) reads it. This does not open the pad.
++namespace
++{
++std::atomic<std::uint64_t> g_host_pad_sample{0};
++std::atomic<int> g_host_pad_active{0};
++std::atomic<int> g_host_pad_logged{0};
++
++std::uint64_t PackHostPad(unsigned short buttons, unsigned char stick_x, unsigned char stick_y,
++                          unsigned char substick_x, unsigned char substick_y,
++                          unsigned char trigger_left, unsigned char trigger_right)
++{
++  return static_cast<std::uint64_t>(buttons) | (static_cast<std::uint64_t>(stick_x) << 16) |
++         (static_cast<std::uint64_t>(stick_y) << 24) |
++         (static_cast<std::uint64_t>(substick_x) << 32) |
++         (static_cast<std::uint64_t>(substick_y) << 40) |
++         (static_cast<std::uint64_t>(trigger_left) << 48) |
++         (static_cast<std::uint64_t>(trigger_right) << 56);
++}
++
++bool CopyHostPad(int pad_num, GCPadStatus* out)
++{
++  if (!out || pad_num != 0 || !g_host_pad_active.load(std::memory_order_acquire))
++    return false;
++
++  const auto sample = g_host_pad_sample.load(std::memory_order_acquire);
++  out->button = static_cast<u16>(sample & 0xffff);
++  out->stickX = static_cast<u8>((sample >> 16) & 0xff);
++  out->stickY = static_cast<u8>((sample >> 24) & 0xff);
++  out->substickX = static_cast<u8>((sample >> 32) & 0xff);
++  out->substickY = static_cast<u8>((sample >> 40) & 0xff);
++  out->triggerLeft = static_cast<u8>((sample >> 48) & 0xff);
++  out->triggerRight = static_cast<u8>((sample >> 56) & 0xff);
++  out->analogA = (out->button & PAD_BUTTON_A) != 0 ? 0xff : 0;
++  out->analogB = (out->button & PAD_BUTTON_B) != 0 ? 0xff : 0;
++  out->isConnected = true;
++  if (g_host_pad_logged.exchange(1, std::memory_order_relaxed) == 0)
++    std::fprintf(stderr, "dolphin: controller state copied into the gamecube pad\n");
++  return true;
++}
++}  // namespace
++
++extern "C" __attribute__((visibility("default"))) void
++rh_dolphin_pad_set(int connected, unsigned short buttons, unsigned char stick_x,
++                   unsigned char stick_y, unsigned char substick_x, unsigned char substick_y,
++                   unsigned char trigger_left, unsigned char trigger_right);
++
++extern "C" __attribute__((visibility("default"))) void
++rh_dolphin_pad_set(int connected, unsigned short buttons, unsigned char stick_x,
++                   unsigned char stick_y, unsigned char substick_x, unsigned char substick_y,
++                   unsigned char trigger_left, unsigned char trigger_right)
++{
++  if (!connected)
++  {
++    g_host_pad_active.store(0, std::memory_order_release);
++    return;
++  }
++  g_host_pad_sample.store(PackHostPad(buttons, stick_x, stick_y, substick_x, substick_y,
++                                      trigger_left, trigger_right),
++                          std::memory_order_release);
++  g_host_pad_active.store(1, std::memory_order_release);
++}
++
+ namespace Pad
+ {
+ static InputConfig s_config("GCPadNew", _trans("Pad"), "GCPad", "Pad");
+@@ -55,6 +123,9 @@ bool IsInitialized()
+ 
+ GCPadStatus GetStatus(int pad_num)
+ {
++  GCPadStatus host;
++  if (CopyHostPad(pad_num, &host))
++    return host;
+   return static_cast<GCPad*>(s_config.GetController(pad_num))->GetInput();
+ }
+ 
+diff --git a/Source/Core/Core/State.cpp b/Source/Core/Core/State.cpp
+index 952a23f..1470916 100644
+--- a/Source/Core/Core/State.cpp
++++ b/Source/Core/Core/State.cpp
+@@ -5,6 +5,7 @@
+ 
+ #include <algorithm>
+ #include <filesystem>
++#include <future>
+ #include <map>
+ #include <mutex>
+ #include <shared_mutex>
+@@ -424,7 +425,12 @@ static void CompressAndDumpState(Core::System& system, const CompressAndDumpStat
+     f.WriteBytes(buffer.data(), buffer.size());
+ 
+   if (!f.IsGood())
++  {
+     Core::DisplayMessage("Failed to write state file", 2000);
++    f.Close();
++    File::Delete(temp_filename);
++    return;
++  }
+ 
+   const std::string last_state_filename = File::GetUserPath(D_STATESAVES_IDX) + "lastState.sav";
+   const std::string last_state_dtmname = last_state_filename + ".dtm";
+@@ -459,7 +465,11 @@ static void CompressAndDumpState(Core::System& system, const CompressAndDumpStat
+   // TODO: This should also be atomic. This is possible on all systems, but needs a special
+   // implementation of IOFile on Windows.
+   if (!f.Close())
++  {
+     Core::DisplayMessage("Failed to close state file", 2000);
++    File::Delete(temp_filename);
++    return;
++  }
+ 
+   if (!File::Rename(temp_filename, filename))
+   {
+@@ -810,7 +820,7 @@ static void LoadFileStateData(const std::string& filename, Common::UniqueBuffer<
+   ret_data.swap(buffer);
+ }
+ 
+-static void LoadAsFromCore(Core::System& system, std::string filename)
++static bool LoadAsFromCore(Core::System& system, std::string filename)
+ {
+   // Ensure all data has reached the filesystem before trying to use it.
+   s_compress_and_dump_thread.WaitForCompletion();
+@@ -870,6 +880,7 @@ static void LoadAsFromCore(Core::System& system, std::string filename)
+ 
+   if (s_on_after_load_callback)
+     s_on_after_load_callback();
++  return loaded_successfully;
+ }
+ 
+ void LoadAs(Core::System& system, std::string filename)
+@@ -887,6 +898,33 @@ void SetOnAfterLoadCallback(AfterLoadCallbackFunc callback)
+   s_on_after_load_callback = std::move(callback);
+ }
+ 
++bool SaveAsSync(Core::System& system, std::string filename)
++{
++  if (!Core::IsRunning(system) || Core::IsCPUThread())
++    return false;
++  std::promise<void> captured;
++  auto completion = captured.get_future();
++  Core::RunOnCPUThread(system, [&system, &captured, filename] {
++    SaveAsFromCore(system, filename);
++    captured.set_value();
++  });
++  completion.get();
++  s_compress_and_dump_thread.WaitForCompletion();
++  return File::Exists(filename) && File::GetSize(filename) > 0;
++}
++
++bool LoadAsSync(Core::System& system, std::string filename)
++{
++  if (!Core::IsRunning(system) || Core::IsCPUThread() || !CheckIfStateLoadIsAllowed(system))
++    return false;
++  std::promise<bool> loaded;
++  auto completion = loaded.get_future();
++  Core::RunOnCPUThread(system, [&system, &loaded, filename] {
++    loaded.set_value(LoadAsFromCore(system, filename));
++  });
++  return completion.get();
++}
++
+ void Init(Core::System& system)
+ {
+   s_compress_and_dump_thread.Reset("Savestate Worker",
+diff --git a/Source/Core/Core/State.h b/Source/Core/Core/State.h
+index e1bf338..18809b6 100644
+--- a/Source/Core/Core/State.h
++++ b/Source/Core/Core/State.h
+@@ -108,6 +108,10 @@ void LoadSelected(Core::System& system);
+ 
+ void SaveAs(Core::System& system, std::string filename);
+ void LoadAs(Core::System& system, std::string filename);
++// Embedded frontends need completion, rather than merely queue acceptance.
++// Call these from a frontend worker thread, never the emulation CPU thread.
++bool SaveAsSync(Core::System& system, std::string filename);
++bool LoadAsSync(Core::System& system, std::string filename);
+ 
+ void LoadLastSaved(Core::System& system, int i = 1);
+ void SaveFirstSaved(Core::System& system);
+diff --git a/Source/Core/InputCommon/ControllerInterface/WGInput/WGInput.cpp b/Source/Core/InputCommon/ControllerInterface/WGInput/WGInput.cpp
+index 567090e..ba16927 100644
+--- a/Source/Core/InputCommon/ControllerInterface/WGInput/WGInput.cpp
++++ b/Source/Core/InputCommon/ControllerInterface/WGInput/WGInput.cpp
+@@ -3,6 +3,21 @@
+ 
+ #include "InputCommon/ControllerInterface/WGInput/WGInput.h"
+ 
++#if !defined(_MSC_VER)
++namespace ciface::WGInput
++{
++void Init()
++{
++}
++void DeInit()
++{
++}
++void PopulateDevices()
++{
++}
++}  // namespace ciface::WGInput
++#else
++
+ #include <array>
+ #include <map>
+ #include <string_view>
+@@ -793,3 +808,4 @@ void PopulateDevices()
+ }
+ 
+ }  // namespace ciface::WGInput
++#endif
+diff --git a/Source/Core/InputCommon/ControllerInterface/XInput/XInput.cpp b/Source/Core/InputCommon/ControllerInterface/XInput/XInput.cpp
+index ebe79f8..3727644 100644
+--- a/Source/Core/InputCommon/ControllerInterface/XInput/XInput.cpp
++++ b/Source/Core/InputCommon/ControllerInterface/XInput/XInput.cpp
+@@ -142,7 +142,7 @@ void Init()
+   if (!hXInput)
+   {
+     // Try for the most recent version we were compiled against (will only work if running on Win8+)
+-    hXInput = ::LoadLibrary(XINPUT_DLL);
++    hXInput = ::LoadLibrary(TEXT("xinput1_4.dll"));
+     if (!hXInput)
+     {
+       // Drop back to DXSDK June 2010 version. Requires DX June 2010 redist.
+diff --git a/Source/Core/VideoBackends/D3D/CMakeLists.txt b/Source/Core/VideoBackends/D3D/CMakeLists.txt
+index ed75b29..bf1dfef 100644
+--- a/Source/Core/VideoBackends/D3D/CMakeLists.txt
++++ b/Source/Core/VideoBackends/D3D/CMakeLists.txt
+@@ -34,3 +34,8 @@ if(MSVC)
+   # Add precompiled header
+   target_link_libraries(videod3d PRIVATE use_pch)
+ endif()
++
++if(MINGW)
++  target_include_directories(videod3d BEFORE PRIVATE "C:/Users/rcarr/dev/retro/native/compat")
++  target_compile_options(videod3d PRIVATE "-include" "C:/Users/rcarr/dev/retro/native/compat/d3d11_cd.h")
++endif()
+diff --git a/Source/Core/VideoBackends/D3D/D3DVertexManager.cpp b/Source/Core/VideoBackends/D3D/D3DVertexManager.cpp
+index c88fee3..d783faf 100644
+--- a/Source/Core/VideoBackends/D3D/D3DVertexManager.cpp
++++ b/Source/Core/VideoBackends/D3D/D3DVertexManager.cpp
+@@ -59,7 +59,7 @@ static ComPtr<ID3D11ShaderResourceView>
+ CreateTexelBufferView(ID3D11Buffer* buffer, TexelBufferFormat format, DXGI_FORMAT srv_format)
+ {
+   ComPtr<ID3D11ShaderResourceView> srv;
+-  CD3D11_SHADER_RESOURCE_VIEW_DESC srv_desc(buffer, srv_format, 0,
++  CD3D11_SHADER_RESOURCE_VIEW_DESC srv_desc(D3D11_SRV_DIMENSION_BUFFER, srv_format, 0,
+                                             VertexManager::TEXEL_STREAM_BUFFER_SIZE /
+                                                 VertexManager::GetTexelBufferElementSize(format));
+   HRESULT hr = D3D::device->CreateShaderResourceView(buffer, &srv_desc, &srv);
+diff --git a/Source/Core/VideoBackends/D3D/DXTexture.cpp b/Source/Core/VideoBackends/D3D/DXTexture.cpp
+index fd91529..6fac899 100644
+--- a/Source/Core/VideoBackends/D3D/DXTexture.cpp
++++ b/Source/Core/VideoBackends/D3D/DXTexture.cpp
+@@ -116,8 +116,8 @@ bool DXTexture::CreateSRV()
+     return false;
+   }
+   const CD3D11_SHADER_RESOURCE_VIEW_DESC desc(
+-      m_texture.Get(), dimension, D3DCommon::GetSRVFormatForAbstractFormat(m_config.format), 0,
+-      m_config.levels, 0, m_config.layers);
++      dimension, D3DCommon::GetSRVFormatForAbstractFormat(m_config.format), 0, m_config.levels, 0,
++      m_config.layers);
+   DEBUG_ASSERT(!m_srv);
+   HRESULT hr = D3D::device->CreateShaderResourceView(m_texture.Get(), &desc, &m_srv);
+   if (FAILED(hr))
+diff --git a/Source/Core/VideoBackends/D3D12/CMakeLists.txt b/Source/Core/VideoBackends/D3D12/CMakeLists.txt
+index bc89b89..cf1a413 100644
+--- a/Source/Core/VideoBackends/D3D12/CMakeLists.txt
++++ b/Source/Core/VideoBackends/D3D12/CMakeLists.txt
+@@ -40,3 +40,7 @@ if(MSVC)
+   # Add precompiled header
+   target_link_libraries(videod3d12 PRIVATE use_pch)
+ endif()
++
++if(MINGW)
++  target_include_directories(videod3d12 BEFORE PRIVATE "C:/Users/rcarr/dev/retro/native/compat")
++endif()
+diff --git a/Source/Core/VideoBackends/D3DCommon/CMakeLists.txt b/Source/Core/VideoBackends/D3DCommon/CMakeLists.txt
+index 90464c7..1c371e2 100644
+--- a/Source/Core/VideoBackends/D3DCommon/CMakeLists.txt
++++ b/Source/Core/VideoBackends/D3DCommon/CMakeLists.txt
+@@ -7,6 +7,10 @@ add_library(videod3dcommon
+   SwapChain.h
+ )
+ 
++if(MINGW)
++  target_include_directories(videod3dcommon BEFORE PRIVATE "C:/Users/rcarr/dev/retro/native/compat")
++endif()
++
+ target_link_libraries(videod3dcommon
+ PUBLIC
+   common
+diff --git a/Source/Core/VideoBackends/Metal/MTLMain.mm b/Source/Core/VideoBackends/Metal/MTLMain.mm
+index ff8480e..37e1d32 100644
+--- a/Source/Core/VideoBackends/Metal/MTLMain.mm
++++ b/Source/Core/VideoBackends/Metal/MTLMain.mm
+@@ -178,6 +178,17 @@ void Metal::VideoBackend::PrepareWindow(WindowSystemInfo& wsi)
+     CGColorSpaceRelease(colorspace);
+   }
+ 
++  // Size the layer before the view adopts it. A hosted NSView does not
++  // give a freshly assigned CAMetalLayer a frame or a retina scale, so the
++  // first drawable would be empty.
++  CGFloat scale = 1;
++  if (NSWindow* window = [view window])
++    scale = [window backingScaleFactor];
++  if (scale < 1)
++    scale = 1;
++  [layer setFrame:[view frame]];
++  [layer setContentsScale:scale];
++
+   [view setWantsLayer:YES];
+   [view setLayer:layer];
+ 
