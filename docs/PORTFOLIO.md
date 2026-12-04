@@ -1,5 +1,7 @@
 # RetroHub
 
+[View on Riley Carroll's portfolio](https://rcarroll98.github.io/#retrohub)
+
 A controller-driven game library combining native emulation, paired-device save
 synchronization, and offline game discovery. Built with C#/.NET MAUI, C/C++, Go,
 SQLite, and Three.js.
