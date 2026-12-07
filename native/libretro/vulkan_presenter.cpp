@@ -186,6 +186,12 @@ bool VulkanPresenter::CreateSwapchain()
         info.pQueueFamilyIndices = families;
     }
     info.preTransform = caps.currentTransform;
+#if defined(__ANDROID__)
+    // The core's blit is already in app-window coordinates. Let Android's
+    // compositor handle display rotation instead of claiming a pre-rotated image.
+    if (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+        info.preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+#endif
     const auto alpha = caps.supportedCompositeAlpha;
     if (!alpha) return false;
     info.compositeAlpha = static_cast<VkCompositeAlphaFlagBitsKHR>(alpha & (~alpha + 1u));
@@ -400,5 +406,14 @@ void VulkanPresenter::Present(void* window, unsigned width, unsigned height, dou
     result = DEVICE(QueuePresentKHR)(context.presentation_queue, &present);
     DEVICE(QueueWaitIdle)(context.presentation_queue);
     if (context.queue != context.presentation_queue) DEVICE(QueueWaitIdle)(context.queue);
-    if (result != VK_SUCCESS) DropSwapchain();
+    if (result == VK_SUCCESS) return;
+#if defined(__ANDROID__)
+    if (result == VK_SUBOPTIMAL_KHR) {
+        VkSurfaceCapabilitiesKHR caps{};
+        if (INSTANCE(GetPhysicalDeviceSurfaceCapabilitiesKHR)(context.gpu, surface, &caps) == VK_SUCCESS &&
+            caps.currentExtent.width == extent.width && caps.currentExtent.height == extent.height)
+            return;
+    }
+#endif
+    DropSwapchain();
 }

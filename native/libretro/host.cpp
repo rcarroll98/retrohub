@@ -40,6 +40,11 @@ std::atomic<unsigned> buttons;
 std::array<std::atomic<int16_t>, 4> sticks;
 std::mutex core_mutex;
 constexpr uint32_t released_gamepad_touch = 0x80008000u;
+#ifdef __ANDROID__
+// Cemu resolves these paths at retro_init and keeps them with its system
+// services. A new session must never silently write to the previous folder.
+std::string android_cemu_system, android_cemu_saves;
+#endif
 
 const char* CoreName(int engine)
 {
@@ -341,6 +346,13 @@ void Run(RetroHubEmu& session)
 {
     std::unique_lock lock(core_mutex, std::try_to_lock);
     if (!lock) { session.ReportStartup(false, "Another libretro game is running."); return; }
+#ifdef __ANDROID__
+    if (session.engine == RH_ENGINE_CEMU && !android_cemu_saves.empty() &&
+        (session.saves != android_cemu_saves || session.system != android_cemu_system)) {
+        session.ReportStartup(false, "Reopen RetroHub to start Wii U with a different save or system folder.");
+        return;
+    }
+#endif
     Core core(session.engine);
 #ifdef RH_LIBRETRO_VULKAN
     std::unique_ptr<VulkanPresenter> presenter;
@@ -389,9 +401,24 @@ void Run(RetroHubEmu& session)
     retro_set_input_poll([] {});
     retro_set_input_state(Input);
     retro_init();
+#ifdef __ANDROID__
+    if (session.engine == RH_ENGINE_CEMU) {
+        android_cemu_system = session.system;
+        android_cemu_saves = session.saves;
+    }
+#endif
+    const auto deinitialize = [&] {
+#ifdef __ANDROID__
+        // The Android host pins Cemu for the lifetime of the app. Keep its
+        // system services with the core across games; retro_unload_game
+        // releases each title and its renderer separately.
+        if (session.engine == RH_ENGINE_CEMU) return;
+#endif
+        retro_deinit();
+    };
     retro_game_info game{session.game.c_str(), nullptr, 0, nullptr};
     if (!retro_load_game(&game)) {
-        retro_deinit();
+        deinitialize();
         active = nullptr;
         session.ReportStartup(false, std::string(CoreName(session.engine)) + " could not boot this game. Check the game format and firmware.");
         return;
@@ -400,7 +427,7 @@ void Run(RetroHubEmu& session)
     if (presenter && !presenter->Start(session.surface)) {
         retro_unload_game();
         presenter->Stop();
-        retro_deinit();
+        deinitialize();
         active = nullptr;
         session.ReportStartup(false, "Could not create the Vulkan play surface.");
         return;
@@ -432,7 +459,7 @@ void Run(RetroHubEmu& session)
     if (presenter) presenter->Stop();
     session.vulkan = nullptr;
 #endif
-    retro_deinit();
+    deinitialize();
     active = nullptr;
 }
 }

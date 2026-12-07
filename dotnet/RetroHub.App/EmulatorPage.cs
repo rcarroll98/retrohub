@@ -8,6 +8,9 @@ public class EmulatorPage : ContentPage
 #if WINDOWS
     private Xbox360Player? _xbox360Player;
 #endif
+#if ANDROID
+    private Android.Content.PM.ScreenOrientation? _orientationBeforeWiiU;
+#endif
     private readonly AppState _state;
     private readonly LibraryEntry _game;
     private readonly EmulatorEngine _engine;
@@ -506,6 +509,13 @@ public class EmulatorPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
+#if ANDROID
+        if (_engine == EmulatorEngine.Cemu && Microsoft.Maui.ApplicationModel.Platform.CurrentActivity is { } activity)
+        {
+            _orientationBeforeWiiU ??= activity.RequestedOrientation;
+            activity.RequestedOrientation = Android.Content.PM.ScreenOrientation.Landscape;
+        }
+#endif
         SetFullscreen(true);
         TryAutoStart();
     }
@@ -522,6 +532,13 @@ public class EmulatorPage : ContentPage
             else
                 _session?.Dispose();
         if (OperatingSystem.IsAndroid() && _fullscreen) ExitFullscreen();
+#if ANDROID
+        if (_orientationBeforeWiiU is { } orientation && Microsoft.Maui.ApplicationModel.Platform.CurrentActivity is { } activity)
+        {
+            _orientationBeforeWiiU = null;
+            activity.RequestedOrientation = orientation;
+        }
+#endif
         base.OnDisappearing();
     }
 
@@ -788,6 +805,8 @@ public class EmulatorPage : ContentPage
 
     private async Task StartAsync(bool resumeLatest = true)
     {
+        if (OperatingSystem.IsAndroid() && _engine == EmulatorEngine.Cemu && _surface.SurfaceWidth <= _surface.SurfaceHeight)
+            return;
         if (Interlocked.Exchange(ref _starting, 1) == 1)
             return;
         _stateStatusVersion++;
@@ -1413,6 +1432,8 @@ public class EmulatorPage : ContentPage
         if (!_playable || _pageGone || _running == 1 || _starting == 1)
             return;
         if (_surface.Surface == 0 || _surface.SurfaceWidth < 2 || _surface.SurfaceHeight < 2)
+            return;
+        if (OperatingSystem.IsAndroid() && _engine == EmulatorEngine.Cemu && _surface.SurfaceWidth <= _surface.SurfaceHeight)
             return;
         if (Interlocked.CompareExchange(ref _startOnce, 1, 0) != 0)
             return;
