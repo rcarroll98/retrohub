@@ -8,34 +8,50 @@ public enum EmulatorEngine
     ArmsX2 = 2,
     Pcsx2 = 3,
     Xbox = 4,
-    Ppsspp = 5
+    Ppsspp = 5,
+    Xbox360 = 6,
+    SwanStation = 7,
+    Flycast = 8,
+    Cemu = 9
 }
 
 public static class EmulatorChoice
 {
+    public static bool UsesLibretro(EmulatorEngine engine) =>
+        engine is EmulatorEngine.SwanStation or EmulatorEngine.Flycast or EmulatorEngine.Cemu;
+
+    public static bool Xbox360CoreLinked { get; set; }
+
     static readonly System.Text.RegularExpressions.Regex FlatPlatforms=new(
-        @"(?<![\p{L}\p{N}])(?:(?<ps2>(?:Sony\s+)?PlayStation\s+2)|(?<psp>(?:Sony\s+)?PlayStation\s+Portable|PSP)|(?<gamecube>(?:Nintendo\s+)?GameCube)|(?<wii>(?:Nintendo\s+)?Wii(?!\s+U\b))|(?<xbox>(?:Microsoft\s+)?Xbox(?!\s+(?:360|One|Series|Live\s+Arcade)\b)))(?![\p{L}\p{N}])(?!\s*\((?:cancelled|canceled)\))",
+        @"(?<![\p{L}\p{N}])(?:(?<ps2>(?:Sony\s+)?PlayStation\s+2)|(?<psp>(?:Sony\s+)?PlayStation\s+Portable|PSP)|(?<gamecube>(?:Nintendo\s+)?GameCube)|(?<wii>(?:Nintendo\s+)?Wii(?!\s+U\b))|(?<xbox360>(?:Microsoft\s+)?Xbox\s+360)|(?<xbox>(?:Microsoft\s+)?Xbox(?!\s+(?:360|One|Series|Live\s+Arcade)\b)))(?![\p{L}\p{N}])(?!\s*\((?:cancelled|canceled)\))",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant|System.Text.RegularExpressions.RegexOptions.Compiled);
-    static IEnumerable<string> CatalogSystems(string platforms)
+    internal static IEnumerable<string> CatalogSystems(string platforms)
     {
         foreach(string token in System.Text.RegularExpressions.Regex.Split(platforms,@"[,;|\r\n]+"))yield return CatalogSystem(token);
         // Some imported infobox lists have lost separators. Still recognize
         // complete platform names without treating Xbox 360 or Wii U as older consoles.
         foreach(System.Text.RegularExpressions.Match match in FlatPlatforms.Matches(platforms))
-            foreach(string name in new[]{"ps2","psp","gamecube","wii","xbox"})if(match.Groups[name].Success)yield return name;
+            foreach(string name in new[]{"ps2","psp","gamecube","wii","xbox","xbox360"})if(match.Groups[name].Success)yield return name;
     }
     static string CatalogSystem(string token)=>System.Text.RegularExpressions.Regex.Replace(token,@"\s+"," ").Trim().ToLowerInvariant() switch
     {
         "playstation 2" or "sony playstation 2"=>"ps2",
+        "playstation" or "sony playstation" or "playstation 1" or "sony playstation 1" or "psx"=>"ps1",
+        "sega dreamcast"=>"dreamcast",
+        "wii u" or "nintendo wii u"=>"wiiu",
         "playstation portable" or "sony playstation portable"=>"psp",
         "nintendo gamecube"=>"gamecube",
         "nintendo wii"=>"wii",
+        "xbox 360" or "microsoft xbox 360"=>"xbox360",
         var name=>name
     };
+    internal static bool MatchesCatalogSystems(string platforms, IReadOnlySet<string>? systems) =>
+        systems is null || CatalogSystems(platforms).Any(systems.Contains);
+
     public static bool CatalogIncludesPlatform(string platforms,string platform)=>CatalogSystems(platforms).Any(token=>token==CatalogSystem(platform));
     public static IReadOnlyList<string> SupportedCatalogSystems(string platforms,Architecture architecture)=>CatalogSystems(platforms).Where(s=>For(s,architecture) is not null).Distinct().Order().ToArray();
     // Catalog platform names differ from ROM-folder system IDs. Match complete
-    // platform tokens so Xbox 360, Wii U and PlayStation 3 cannot match by prefix.
+    // platform tokens so later consoles cannot inherit an older console's support.
     public static bool SupportsCatalogPlatforms(string platforms, Architecture architecture)
     {
         foreach(string system in CatalogSystems(platforms))
@@ -72,13 +88,29 @@ public static class EmulatorChoice
                 return architecture is Architecture.X64 or Architecture.Arm64
                     ? EmulatorEngine.Xbox
                     : null;
+            case "xbox360":
+            case "xbox 360":
+                return Xbox360CoreLinked && ((OperatingSystem.IsAndroidVersionAtLeast(29) && architecture == Architecture.Arm64)
+                    || (OperatingSystem.IsWindows() && architecture == Architecture.X64))
+                    ? EmulatorEngine.Xbox360 : null;
             case "psp":
             case "pbp":
                 return EmulatorEngine.Ppsspp;
+            case "ps1":
+            case "psx":
+                return Available(EmulatorEngine.SwanStation, architecture);
+            case "dreamcast":
+                return Available(EmulatorEngine.Flycast, architecture);
+            case "wiiu":
+            case "wii u":
+                return Available(EmulatorEngine.Cemu, architecture);
             default:
                 return null;
         }
     }
+
+    private static EmulatorEngine? Available(EmulatorEngine engine, Architecture architecture) =>
+        architecture == RuntimeInformation.ProcessArchitecture && NativeCoreRuntime.HasLibretro(engine) ? engine : null;
 
     // The console folder wins. Extension is only for a file that was not found in one.
     public static string SystemForFile(string fileName, string? console = null)
@@ -92,6 +124,8 @@ public static class EmulatorChoice
             "wbfs" or "rvz" or "wia" or "gcz" or "wad" => "wii",
             "iso" or "cso" or "chd" => "ps2",
             "pbp" => "psp",
+            "wua" or "wud" or "wux" or "rpx" => "wiiu",
+            "cdi" => "dreamcast",
             "xiso" => "xbox",
             "" => "homebrew",
             _ => extension
@@ -107,8 +141,12 @@ public static class EmulatorChoice
             "gamecube" or "gc" => "gamecube",
             "wii" => "wii",
             "ps2" => "ps2",
+            "ps1" or "psx" or "playstation" or "playstation 1" => "ps1",
+            "dreamcast" or "sega dreamcast" => "dreamcast",
+            "wiiu" or "wii u" or "nintendo wii u" => "wiiu",
             "gba" => "gba",
             "xbox" => "xbox",
+            "xbox360" or "xbox 360" => "xbox360",
             "psp" => "psp",
             _ => null
         };
@@ -127,6 +165,10 @@ public static class EmulatorChoice
         EmulatorEngine.Pcsx2 => "PCSX2",
         EmulatorEngine.Xbox => XboxCore(RuntimeInformation.ProcessArchitecture, OperatingSystem.IsWindows()) ?? "the emulator",
         EmulatorEngine.Ppsspp => "PPSSPP",
+        EmulatorEngine.SwanStation => "SwanStation",
+        EmulatorEngine.Flycast => "Flycast",
+        EmulatorEngine.Cemu => "Cemu",
+        EmulatorEngine.Xbox360 => OperatingSystem.IsAndroid() ? "Xendroid+" : "Xenia Canary",
         _ => "the emulator"
     };
 
@@ -140,9 +182,14 @@ public static class EmulatorChoice
         "wia" => ".wia",
         "gcz" => ".gcz",
         "wad" => ".wad",
-        "ps2" or "iso" or "xbox" or "psp" => ".iso",
+        "ps2" or "iso" or "xbox" or "psp" or "xbox360" or "xbox 360" => ".iso",
         "cso" => ".cso",
         "chd" => ".chd",
+        "ps1" or "psx" => ".chd",
+        "dreamcast" => ".chd",
+        "cdi" => ".cdi",
+        "wiiu" or "wii u" => ".wua",
+        "rpx" => ".rpx",
         "pbp" => ".pbp",
         "xiso" => ".xiso",
         _ => ".bin"
@@ -169,8 +216,16 @@ public static class EmulatorChoice
 
 public sealed partial class Catalog
 {
-    void RegisterSupportedCatalogPlatforms()=>_db.CreateFunction<string,long>("retrohub_supported_platforms",
-        platforms=>EmulatorChoice.SupportsCatalogPlatforms(platforms??"",RuntimeInformation.ProcessArchitecture)?1L:0L,isDeterministic:true);
+    void RegisterSupportedCatalogPlatforms()
+    {
+        _db.CreateFunction<string,long>("retrohub_supported_platforms",
+            platforms=>EmulatorChoice.SupportsCatalogPlatforms(platforms??"",RuntimeInformation.ProcessArchitecture)?1L:0L,isDeterministic:true);
+        _db.CreateFunction<string,string,long>("retrohub_catalog_systems_match", (platforms, systems) =>
+            systems is null || EmulatorChoice.CatalogSystems(platforms ?? "").Any(system => systems.Contains("|" + system + "|", StringComparison.Ordinal)) ? 1L : 0L,
+            isDeterministic:true);
+    }
+
+    static object BindCatalogSystems(IReadOnlySet<string>? systems) => systems is null ? DBNull.Value : "|" + string.Join('|', systems) + "|";
 }
 
 public static class EmulatorLaunch

@@ -8,6 +8,7 @@ internal interface IHorizontalFocus { bool MoveHorizontal(int direction); }
 // A single native focus target owns the WebGL scene. Gameplay input never enters it.
 sealed class RecentMediaScene : ContentView,IConsoleFocus,IHorizontalFocus
 {
+    internal const string ShrinkWrapPreference = "shrinkWrapRecentCases";
     static readonly SemaphoreSlim ImageWorkers=new(2,2);
     static readonly Lazy<Task<string>> SceneHtml=new(()=>Task.Run(async()=>
     {
@@ -31,7 +32,8 @@ sealed class RecentMediaScene : ContentView,IConsoleFocus,IHorizontalFocus
     readonly ActivityIndicator spinner=new() {AutomationId="CoverFlowLoading",Color=Colors.White,
         WidthRequest=32,HeightRequest=32,HorizontalOptions=LayoutOptions.Center,VerticalOptions=LayoutOptions.Center,
         IsVisible=false,IsRunning=false,InputTransparent=true};
-    readonly Dictionary<string,string> preloadedImages=[];
+    readonly Dictionary<string,CoverFlowImages.CaseTextures> preloadedImages=[];
+    readonly bool shrinkWrap;
     Task? warmTask;
     CancellationTokenSource? warmWork;
     bool revealing;
@@ -95,16 +97,19 @@ sealed class RecentMediaScene : ContentView,IConsoleFocus,IHorizontalFocus
         await painted.Task.WaitAsync(token);
     }
     public VisualElement FocusElement=>this;
-    public bool PrefersInitialFocus=>IsRecent;
+    public bool PrefersInitialFocus { get; }
     public string SelectedGameId=>games[selected].Id;
     public void RefreshEntries(IReadOnlyDictionary<string,LibraryEntry> current)
     {
         games=games.Select(game=>current.GetValueOrDefault(game.Id)??game).ToArray();
     }
-    public RecentMediaScene(Catalog catalog,IReadOnlyList<LibraryEntry> games,Func<LibraryEntry,Task> open,Action<VisualElement,LibraryEntry,bool> focusChanged,string? selectedId=null,bool isRecent=true,AppState? state=null,string? identity=null)
+    public RecentMediaScene(Catalog catalog,IReadOnlyList<LibraryEntry> games,Func<LibraryEntry,Task> open,Action<VisualElement,LibraryEntry,bool> focusChanged,string? selectedId=null,bool isRecent=true,AppState? state=null,string? identity=null,
+        bool prefersInitialFocus=false)
     {
         this.catalog=catalog;this.games=games;this.open=open;this.focusChanged=focusChanged;
         IsRecent=isRecent;this.state=state;
+        PrefersInitialFocus = isRecent || prefersInitialFocus;
+        shrinkWrap = isRecent && Preferences.Get(ShrinkWrapPreference, false);
         selected=Math.Max(0,games.ToList().FindIndex(g=>g.Id==selectedId));
         AutomationId=identity??"RecentMediaScene";HeightRequest=DeviceInfo.Idiom==DeviceIdiom.Desktop?620:360;
         HorizontalOptions=LayoutOptions.Fill;
@@ -155,7 +160,11 @@ sealed class RecentMediaScene : ContentView,IConsoleFocus,IHorizontalFocus
             e.Cancel=true;
             if(!Uri.TryCreate(e.Url,UriKind.Absolute,out var uri))return;
             if(uri.Host=="ready") {loading=false;ready=true;await Populate();}
-            else if(uri.Host=="painted") {await ApplyBackdropAsync();await RevealCoversAsync();painted.TrySetResult();Console.WriteLine($"Cover Flow painted {AutomationId}");}
+            else if(uri.Host=="painted")
+            {
+                await ApplyBackdropAsync();await RevealCoversAsync();painted.TrySetResult();
+                Console.WriteLine($"Cover Flow painted {AutomationId} (baked/wrapped: {uri.AbsolutePath.Trim('/')})");
+            }
             else if(uri.Host=="unsupported") Fallback();
             else if(int.TryParse(uri.AbsolutePath.Trim('/'),out int index)&&index>=0&&index<renderedGames.Length)
             {selected=renderedGames[index];Notify();if(uri.Host=="open")await open(games[selected]);else if(NeedsWindow())await Populate();}
@@ -259,7 +268,9 @@ sealed class RecentMediaScene : ContentView,IConsoleFocus,IHorizontalFocus
             {
                 token.ThrowIfCancellationRequested();var g=games[i];
                 string key=await Task.Run(()=>g.Id+":"+LibraryText.ArtworkRevision(g.Id),token);
-                return new {key,title=g.Title,image=retained.Contains(key)?null:preloadedImages.GetValueOrDefault(key)??await ImageDataAsync(g,token)};
+                var textures = retained.Contains(key) ? default : preloadedImages.TryGetValue(key, out var preloaded)
+                    ? preloaded : await ImageDataAsync(g, token);
+                return new { key, title = g.Title, image = textures.Image, reflection = textures.Reflection, wrapped = textures.Wrapped };
             })).WaitAsync(token);
             if(!ready||token.IsCancellationRequested||version!=revision)return;
             if(Array.IndexOf(indices,selected)<0){populateAgain=true;return;}
@@ -284,23 +295,23 @@ sealed class RecentMediaScene : ContentView,IConsoleFocus,IHorizontalFocus
         if(version!=revision)return;
         spinner.IsRunning=false;spinner.IsVisible=false;preview.IsVisible=false;
     }
-    async Task<string> ImageDataAsync(LibraryEntry game,CancellationToken token)
+    async Task<CoverFlowImages.CaseTextures> ImageDataAsync(LibraryEntry game,CancellationToken token)
     {
         await ImageWorkers.WaitAsync(token);
         try{return await Task.Run(()=>ImageData(game),token);}
         finally{ImageWorkers.Release();}
     }
-    string ImageData(LibraryEntry game)
+    CoverFlowImages.CaseTextures ImageData(LibraryEntry game)
     {
         try
         {
             if((LibraryText.UnifiedCoverPath(game.Id,catalog)??FallbackCovers.PathFor(game,catalog)) is {} path)
-                return CoverFlowImages.Read(path,FileSystem.CacheDirectory);
+                return CoverFlowImages.ReadCase(path, IsRecent, shrinkWrap);
         }
         catch(Exception e){Console.WriteLine($"Cover Flow image skipped {game.Id}: {e.Message}");}
         var theme=ArtworkRecipe.Theme(game.SystemName);
         string svg=$"<svg xmlns='http://www.w3.org/2000/svg' width='400' height='600'><rect width='400' height='600' fill='{theme.Dark}'/><path d='M200 220l60 80-60 80-60-80z' fill='none' stroke='{theme.Accent}' stroke-width='8'/></svg>";
-        return "data:image/svg+xml;base64,"+Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(svg));
+        return new("data:image/svg+xml;base64,"+Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(svg)));
     }
     void Fallback()
     {

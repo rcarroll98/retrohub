@@ -53,11 +53,20 @@ public class EmulatorSettingsTests
                 catch(Exception ex){errors.Add(engine+" "+setting.Key+" default '"+setting.DefaultValue+"': "+ex.Message);}
             }
             if(engine!=EmulatorEngine.Xbox)catalog.SetMetadataValue("graphics-resolution-test","2");
-            EmulatorSettings.Prepare(catalog,engine,"test",directory);
+            Assert.Null(EmulatorSettings.Prepare(catalog, engine, "test", directory));
             if(engine!=EmulatorEngine.Xbox)Assert.Equal("2",EmulatorSettings.Overrides(catalog,engine,"test")[EmulatorSettings.ResolutionKey(engine)]);
             var profile=File.ReadAllLines(Path.Combine(directory,"retrohub-settings.profile"));
             Assert.Equal(schema.Count(s=>s.ReadOnly.Length==0),profile.Length);
             Assert.All(profile,line=>Assert.Equal(2,line.Split('\t').Length));
+            if (engine != EmulatorEngine.Xbox)
+            {
+                var resolution = schema.Single(s => s.Key == EmulatorSettings.ResolutionKey(engine));
+                EmulatorSettings.Save(catalog, engine, "test", resolution, "3");
+                catalog.SetMetadataValue("graphics-resolution-test", "2");
+                Assert.Null(EmulatorSettings.Prepare(catalog, engine, "test", directory));
+                Assert.Contains(Uri.EscapeDataString(resolution.Key) + "\t3",
+                    File.ReadAllLines(Path.Combine(directory, "retrohub-settings.profile")));
+            }
             if(engine==EmulatorEngine.Xbox)
                 foreach(var part in new[]{"general","input","other"})
                     Assert.DoesNotContain('\r',File.ReadAllText(Path.Combine(directory,"xemu.toml."+part+".profile")));

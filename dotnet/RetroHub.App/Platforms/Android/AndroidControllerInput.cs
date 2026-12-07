@@ -10,6 +10,7 @@ sealed class AndroidControllerInput : Java.Lang.Object, InputManager.IInputDevic
     {
         public XboxPadSource Source;
         public ControllerMenuChord Chord = new();
+        public SectionTriggers LibraryShoulders = new();
         public bool Up, Down, Left, Right, L2, R2;
     }
     private readonly Dictionary<int, Pad> _pads = new();
@@ -21,6 +22,7 @@ sealed class AndroidControllerInput : Java.Lang.Object, InputManager.IInputDevic
     private readonly SectionTriggers _sectionTriggers = new();
     void SwitchSection(Pad pad)
     {
+        ControllerNavigation.SwitchLibraryView(pad.LibraryShoulders, pad.Source);
         int direction = _sectionTriggers.Update(pad.Source.LeftTrigger, pad.Source.RightTrigger, ControllerNavigation.CanChangeSection());
         if (direction != 0) ControllerNavigation.ChangeSection(direction);
     }
@@ -170,8 +172,14 @@ sealed class AndroidControllerInput : Java.Lang.Object, InputManager.IInputDevic
         var source = pad?.Source ?? default;
         if (pad?.Chord.Consuming == true) source = source with { Start = false, Back = false };
         var panel = ControllerNavigation.PlayPadMovesFocus();
-        switch (ControllerNavigation.PlayEngine())
+        var engine = ControllerNavigation.PlayEngine();
+        switch (engine)
         {
+            case EmulatorEngine.SwanStation:
+            case EmulatorEngine.Flycast:
+            case EmulatorEngine.Cemu:
+                EmulatorSession.PresentLibretroPad(engine.Value, panel ? default : source);
+                break;
             case EmulatorEngine.Ppsspp:
                 // The app menu owns every button while it is open.
                 PspPadMap.Present(PspPadMap.Map(panel ? default : source, false));

@@ -12,7 +12,14 @@ enum LibrarySystem
     Xbox,
     Psp,
     PlayStation2Bios,
-    XboxBios
+    XboxBios,
+    Xbox360,
+    PlayStation,
+    PlayStationBios,
+    Dreamcast,
+    DreamcastSystem,
+    WiiU,
+    WiiUSystem
 }
 
 readonly record struct PickedFolder(string Path, string? Bookmark);
@@ -35,12 +42,19 @@ static class SystemFolders
     public static IReadOnlyList<LibrarySystem> All { get; } =
     [
         LibrarySystem.Roms,
+        LibrarySystem.PlayStation,
+        LibrarySystem.Dreamcast,
+        LibrarySystem.WiiU,
         LibrarySystem.PlayStation2,
         LibrarySystem.GameCube,
         LibrarySystem.Wii,
         LibrarySystem.Gba,
         LibrarySystem.Xbox,
+        LibrarySystem.Xbox360,
         LibrarySystem.Psp,
+        LibrarySystem.PlayStationBios,
+        LibrarySystem.DreamcastSystem,
+        LibrarySystem.WiiUSystem,
         LibrarySystem.PlayStation2Bios,
         LibrarySystem.XboxBios
     ];
@@ -49,11 +63,18 @@ static class SystemFolders
     {
         LibrarySystem.Roms => "ROM library (system subfolders)",
         LibrarySystem.PlayStation2 => "PlayStation 2",
+        LibrarySystem.PlayStation => "PlayStation",
+        LibrarySystem.PlayStationBios => "PlayStation BIOS (optional)",
+        LibrarySystem.Dreamcast => "Dreamcast",
+        LibrarySystem.DreamcastSystem => "Dreamcast system files (optional)",
+        LibrarySystem.WiiU => "Wii U",
+        LibrarySystem.WiiUSystem => "Wii U system files (optional)",
         LibrarySystem.PlayStation2Bios => "PlayStation 2 BIOS",
         LibrarySystem.GameCube => "GameCube",
         LibrarySystem.Wii => "Wii",
         LibrarySystem.Gba => "GBA",
         LibrarySystem.Xbox => "Xbox",
+        LibrarySystem.Xbox360 => "Xbox 360",
         LibrarySystem.Psp => "PlayStation Portable",
         LibrarySystem.XboxBios => "Xbox BIOS",
         _ => "System"
@@ -63,11 +84,18 @@ static class SystemFolders
     {
         LibrarySystem.Roms => "romsDirectory",
         LibrarySystem.PlayStation2 => "ps2Directory",
+        LibrarySystem.PlayStation => "ps1Directory",
+        LibrarySystem.PlayStationBios => "ps1BiosDirectory",
+        LibrarySystem.Dreamcast => "dreamcastDirectory",
+        LibrarySystem.DreamcastSystem => "dreamcastSystemDirectory",
+        LibrarySystem.WiiU => "wiiuDirectory",
+        LibrarySystem.WiiUSystem => "wiiuSystemDirectory",
         LibrarySystem.PlayStation2Bios => "ps2BiosDirectory",
         LibrarySystem.GameCube => "gamecubeDirectory",
         LibrarySystem.Wii => "wiiDirectory",
         LibrarySystem.Gba => "gbaDirectory",
         LibrarySystem.Xbox => "xboxDirectory",
+        LibrarySystem.Xbox360 => "xbox360Directory",
         LibrarySystem.Psp => "pspDirectory",
         LibrarySystem.XboxBios => "xboxBiosDirectory",
         _ => "folder"
@@ -77,10 +105,14 @@ static class SystemFolders
     {
         LibrarySystem.Roms => "auto",
         LibrarySystem.PlayStation2 => "ps2",
+        LibrarySystem.PlayStation => "ps1",
+        LibrarySystem.Dreamcast => "dreamcast",
+        LibrarySystem.WiiU => "wiiu",
         LibrarySystem.GameCube => "gamecube",
         LibrarySystem.Wii => "wii",
         LibrarySystem.Gba => "gba",
         LibrarySystem.Xbox => "xbox",
+        LibrarySystem.Xbox360 => "xbox360",
         LibrarySystem.Psp => "psp",
         _ => null
     };
@@ -142,7 +174,8 @@ static class SystemFolders
         if (picked is null)
             return null;
 #if ANDROID
-        if (system is LibrarySystem.PlayStation2Bios or LibrarySystem.XboxBios
+        if (system is LibrarySystem.PlayStationBios or LibrarySystem.PlayStation2Bios or LibrarySystem.XboxBios
+                or LibrarySystem.DreamcastSystem or LibrarySystem.WiiUSystem
             && picked.Value.Path.StartsWith("content://", StringComparison.OrdinalIgnoreCase))
             picked = await AndroidBiosImport.ImportAsync(picked.Value.Path);
 #endif

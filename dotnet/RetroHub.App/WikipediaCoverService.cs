@@ -40,6 +40,49 @@ static class WikipediaCoverService
     }
     static string PathFor(string id,string extension)=>Path.Combine(FileSystem.Current.AppDataDirectory,"covers","wikipedia",id+extension);
 
+#if WINDOWS
+    internal static async Task DownloadXbox360CatalogAsync(Catalog catalog, Action changed, CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                if (Preferences.Get("wikipediaArtwork", true) && Preferences.Get("xbox360WikipediaQueue", true))
+                {
+                    var library = catalog.UnifiedLibrary().Where(game => ConsoleFolders.SystemFromName(game.SystemName) == "xbox360");
+                    var discovery = catalog.DiscoveryGames()
+                        .Where(game => EmulatorChoice.CatalogIncludesPlatform(game.Platforms, "xbox360"))
+                        .Select(game => new LibraryEntry(game.Id, game.Title, game.Platforms, false, "Discovery only", false));
+                    var articles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var game in library.Concat(discovery))
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (!Preferences.Get("wikipediaArtwork", true) || !Preferences.Get("xbox360WikipediaQueue", true)) break;
+                        string? article = catalog.Discovery(game.Id)?.WikiTitle ?? catalog.OfflineDescriptionFor(game)?.SourceTitle;
+                        if (string.IsNullOrWhiteSpace(article) || !articles.Add(article)) continue;
+                        string? current = LibraryText.UnifiedCoverPath(game.Id, catalog);
+                        if (current is not null && Path.GetDirectoryName(current) == Path.GetDirectoryName(PathFor(game.Id, ".jpg"))) continue;
+                        try
+                        {
+                            await FetchCoreAsync(catalog, game, ct);
+                            if (catalog.WikipediaArtwork(game.Id) is { Extension.Length: > 0 }) changed();
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                        {
+                            System.Diagnostics.Debug.WriteLine("Xbox 360 Wikipedia artwork: " + ex.Message);
+                            await Task.Delay(TimeSpan.FromMinutes(2), ct);
+                            break;
+                        }
+                    }
+                }
+                await Task.Delay(TimeSpan.FromMinutes(2), ct);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Xbox 360 artwork queue: " + ex.Message); }
+    }
+#endif
+
     public static View Attribution(Catalog catalog,string gameId)
     {
         var box=new VerticalStackLayout { Spacing=4 }; var text=new Label { FontSize=12,TextColor=Palette.Muted };

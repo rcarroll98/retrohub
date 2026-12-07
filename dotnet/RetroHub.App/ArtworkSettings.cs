@@ -15,6 +15,7 @@ static class ArtworkSettings
         AddChoice("Subtle picture-color glow on controller selection", "artworkGlow", true);
         stack.Add(Note("Descriptions are cached on this device with a Wikipedia source link. No API key is needed. Only the game title and console are sent."));
 #if WINDOWS
+        AddChoice("Download missing Xbox 360 covers in the background", "xbox360WikipediaQueue", true);
         var enabled = AddChoice("Enable locally generated artwork on this PC", "localArtworkEnabled", false);
         var style = new Picker { Title = "Artwork style", TextColor = Palette.Text, AutomationId = "ArtworkStyle" };
         style.Items.Add("AI-designed SVG silhouette · two colors"); style.Items.Add("Local image model · silhouette");

@@ -4,6 +4,9 @@ namespace RetroHub.Sync;
 // Console shelves exist only for systems that currently have games.
 public static class LibraryShelves
 {
+    public static HashSet<string> DeviceSystems(IEnumerable<LibraryEntry> games) => games.Where(game => game.Local)
+        .Select(game => ConsoleFolders.SystemFromName(game.SystemName) ?? game.SystemName.Trim().ToLowerInvariant())
+        .ToHashSet(StringComparer.Ordinal);
     public readonly record struct Shelf(string Heading, IReadOnlyList<LibraryEntry> Games);
 
     // The order under Last played. Systems the catalog does not contain are omitted.
@@ -39,6 +42,14 @@ public static class LibraryShelves
             case "cso":
             case "chd":
                 return "PlayStation 2";
+            case "ps1":
+            case "psx":
+                return "PlayStation";
+            case "dreamcast":
+                return "Dreamcast";
+            case "wiiu":
+            case "wii u":
+                return "Wii U";
             case "gba":
                 return "Game Boy Advance";
             case "psp":
@@ -82,7 +93,8 @@ public static class LibraryShelves
         }
     }
 
-    public static IReadOnlyList<Shelf> Consoles(IReadOnlyList<LibraryEntry> games)
+    public static IReadOnlyList<Shelf> Consoles(IReadOnlyList<LibraryEntry> games,
+        IReadOnlyDictionary<string, long>? playSessionCounts = null)
     {
         var groups = new Dictionary<string, List<LibraryEntry>>(StringComparer.Ordinal);
         var seen = new List<string>();
@@ -114,6 +126,17 @@ public static class LibraryShelves
         rest.Sort(StringComparer.OrdinalIgnoreCase);
         foreach (var name in rest)
             shelves.Add(new Shelf(name, groups[name]));
-        return shelves;
+        return playSessionCounts is null ? shelves : shelves.OrderByDescending(shelf =>
+            shelf.Games.Sum(game => playSessionCounts.GetValueOrDefault(game.Id))).ToArray();
+    }
+
+    public static IReadOnlyList<LibraryEntry> OrderGames(IReadOnlyList<LibraryEntry> games,
+        IReadOnlyDictionary<string, long>? playSessionCounts = null)
+    {
+        var titles = StringComparer.CurrentCultureIgnoreCase;
+        return playSessionCounts is null
+            ? games.OrderBy(game => game.Title, titles).ToArray()
+            : games.OrderByDescending(game => playSessionCounts.GetValueOrDefault(game.Id))
+                .ThenBy(game => game.Title, titles).ToArray();
     }
 }

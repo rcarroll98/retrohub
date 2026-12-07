@@ -28,7 +28,10 @@ internal static class PortableStateCandidates
         "8664c7287a99cb9c3b2ae48dd0cc667b5f0b9effb145dc98ac589fd671a99a72",
         "886b8868e9a7da7a80cb6619a3fd307b31b64940aa90067276ae76b8aed5812b",
         "f24686e1ca70e916c682dc3b1443fd384766dc300634b61fe6cdf10203e86da4",
-        "8616373ee36a925fd36353497ceb6ca01b5612a218d8fd3e9c09b0d241a123b0"];
+        "8616373ee36a925fd36353497ceb6ca01b5612a218d8fd3e9c09b0d241a123b0",
+        // Android Vulkan pipeline builds. Keep manual restore available across the update.
+        "817e5cb5088b00163d726756140ddb661b6cede2b2550362e69aad2cd481067f",
+        "8a5a960441d3ff0ae6958a1547e5e704296c1eb2b655d4e4deed301f01509bee"];
     private static readonly string[] Dolphin = [
         "bccf3556e90cba2e8bfdb65b2f520c8ebcd4a30fcb0e035169fcc64585afb233",
         "5f5e589574fd824fb936d1d2381331301f8f91cb70bd9dd9d55fccb5252652f4",

@@ -40,6 +40,24 @@ public sealed partial class Catalog
         }
     }
 
+    public IReadOnlyDictionary<string, long> PlaySessionCounts(IReadOnlyDictionary<string, string> canonicalIds)
+    {
+        lock (_gate)
+        {
+            using var command = _db.CreateCommand();
+            command.CommandText = "SELECT GameId, COUNT(*) FROM PlaySessions WHERE Seconds > 0 GROUP BY GameId";
+            using var reader = command.ExecuteReader();
+            var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+            while (reader.Read())
+            {
+                var id = reader.GetString(0);
+                var canonical = canonicalIds.GetValueOrDefault(id, id);
+                counts[canonical] = counts.GetValueOrDefault(canonical) + reader.GetInt64(1);
+            }
+            return counts;
+        }
+    }
+
     public IReadOnlyList<GameStateRecord> StatesForGame(string gameId)
     {
         lock (_gate)

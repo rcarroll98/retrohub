@@ -2,7 +2,8 @@
 (()=>{
  'use strict';
  let renderer,scene,camera,items=[],selected=0,frame=0,last=0,focused=false,dead=false,visual=0,velocity=0;
- const meshes=[], ray=new THREE.Raycaster(), pointer=new THREE.Vector2();
+ const meshes=[], ray=new THREE.Raycaster(), pointer=new THREE.Vector2(), bufferSize=new THREE.Vector2();
+ const reflectionFadeHeight={value:1};
  let texturesPending=0,paintReported=false;
  const signal=(action,n='')=>{location.href='retrohub-scene://'+action+'/'+n;};
  try {
@@ -44,20 +45,37 @@
    m.userData.outline.visible=focused&&i===selected;
   });
   renderer.render(scene,camera);
-  if(items.length&&texturesPending===0&&!paintReported){paintReported=true;signal('painted');}
+  if(items.length&&texturesPending===0&&!paintReported){
+   paintReported=true;
+   const baked=meshes.filter(m=>m.userData.baked);
+   signal('painted',baked.length+'/'+baked.filter(m=>m.userData.wrapped).length);
+  }
   if(moving)frame=requestAnimationFrame(draw);
  }
- function resize(){const w=innerWidth,h=innerHeight;if(!w||!h)return;renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();wake();}
+ function resize(){
+  const w=innerWidth,h=innerHeight;if(!w||!h)return;
+  renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();
+  reflectionFadeHeight.value=Math.max(1,renderer.getDrawingBufferSize(bufferSize).y*.24);
+  wake();
+ }
  function makeCover(item){
-  let reflection;
-  texturesPending++;
-  const texture=new THREE.TextureLoader().load(item.image,loaded=>{
+  const loader=new THREE.TextureLoader();
+  let reflection,sourceImage,useBaked=!!item.reflection;
+  function setReflection(map){
+   map.colorSpace=THREE.SRGBColorSpace;
+   reflection.material.map=map;reflection.material.needsUpdate=true;
+  }
+  function mirrorCover(image){
    const canvas=document.createElement('canvas');canvas.width=256;canvas.height=384;
-   const ctx=canvas.getContext('2d');ctx.translate(0,384);ctx.scale(1,-1);ctx.drawImage(loaded.image,0,0,256,384);
+   const ctx=canvas.getContext('2d');ctx.translate(0,384);ctx.scale(1,-1);ctx.drawImage(image,0,0,256,384);
    ctx.setTransform(1,0,0,1,0,0);ctx.globalCompositeOperation='destination-in';
    const fade=ctx.createLinearGradient(0,0,0,384);fade.addColorStop(0,'rgba(255,255,255,.23)');fade.addColorStop(.48,'rgba(255,255,255,0)');fade.addColorStop(1,'rgba(255,255,255,0)');
    ctx.fillStyle=fade;ctx.fillRect(0,0,256,384);
-   if(reflection){const map=new THREE.CanvasTexture(canvas);map.colorSpace=THREE.SRGBColorSpace;reflection.material.map=map;reflection.material.needsUpdate=true;}
+   setReflection(new THREE.CanvasTexture(canvas));
+  }
+  texturesPending++;
+  const texture=loader.load(item.image,loaded=>{
+   if(!mesh.userData.disposed){sourceImage=loaded.image;if(!useBaked)mirrorCover(sourceImage);}
    texturesPending--;wake();
   },undefined,()=>{texturesPending--;signal('textureerror');wake();});
   texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
@@ -66,9 +84,30 @@
   const mesh=new THREE.Mesh(new THREE.BoxGeometry(2,3,.12),[edge,edge,edge,edge,face,edge]);
   const outline=new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(2.025,3.025,.135)),new THREE.LineBasicMaterial({color:0xe5f5ff,transparent:true,opacity:.95}));
   mesh.add(outline);
-  reflection=new THREE.Mesh(new THREE.PlaneGeometry(2,3),new THREE.MeshBasicMaterial({transparent:true,opacity:1,depthWrite:false,toneMapped:false}));
-  reflection.position.set(0,-3.05,.065);mesh.add(reflection);
-  mesh.userData={outline,texture,reflection};mesh.rotation.x=0;
+  const reflectedMaterial=new THREE.MeshBasicMaterial({transparent:true,opacity:1,depthWrite:false,toneMapped:false});
+  if(useBaked)reflectedMaterial.onBeforeCompile=shader=>{
+   // The floor reflection can extend past the Recent viewport. Fade it in
+   // screen space so the bottom edge stays soft at every cover angle and size.
+   shader.uniforms.reflectionFadeHeight=reflectionFadeHeight;
+   shader.fragmentShader='uniform float reflectionFadeHeight;\n'+shader.fragmentShader.replace(
+    '#include <alphatest_fragment>',
+    'diffuseColor.a *= smoothstep(0.025, 1.0, gl_FragCoord.y / reflectionFadeHeight);\n#include <alphatest_fragment>');
+  };
+  reflection=new THREE.Mesh(new THREE.PlaneGeometry(useBaked?2.12:2,3),reflectedMaterial);
+  reflection.position.set(0,useBaked?-3.01:-3.05,.065);mesh.add(reflection);
+  mesh.userData={outline,texture,reflection,wrapped:!!item.wrapped};mesh.rotation.x=0;
+  if(useBaked){
+   texturesPending++;
+   loader.load(item.reflection,loaded=>{
+    if(mesh.userData.disposed)loaded.dispose();
+    else{setReflection(loaded);mesh.userData.baked=true;}
+    texturesPending--;wake();
+   },undefined,()=>{
+    useBaked=false;
+    if(!mesh.userData.disposed&&sourceImage)mirrorCover(sourceImage);
+    texturesPending--;wake();
+   });
+  }
   // A narrow glossy case lip catches light without painting over the artwork.
   const lip=new THREE.Mesh(new THREE.BoxGeometry(.035,3,.14),new THREE.MeshStandardMaterial({color:0x858d99,roughness:.25,metalness:.4}));lip.position.x=-.985;mesh.add(lip);
   const shadowCanvas=document.createElement('canvas');shadowCanvas.width=128;shadowCanvas.height=64;
@@ -77,7 +116,7 @@
   shadow.rotation.x=-Math.PI/2;shadow.position.y=-1.59;mesh.add(shadow);
   return mesh;
  }
- function disposeCover(m){m.traverse(o=>{o.geometry?.dispose();const mats=Array.isArray(o.material)?o.material:[o.material];mats.forEach(x=>{x?.map?.dispose();x?.dispose();});});}
+ function disposeCover(m){m.userData.disposed=true;m.traverse(o=>{o.geometry?.dispose();const mats=Array.isArray(o.material)?o.material:[o.material];mats.forEach(x=>{x?.map?.dispose();x?.dispose();});});}
  window.retroMedia={
   preview(opacity){renderer.domElement.style.opacity=opacity;},
   backdrop(data){

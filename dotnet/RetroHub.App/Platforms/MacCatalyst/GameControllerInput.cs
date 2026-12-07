@@ -34,6 +34,7 @@ static class GameControllerInput
     static bool _fullscreenChord;
     static bool _presentedPad;
     static readonly SectionTriggers SectionButtons = new();
+    static readonly SectionTriggers LibraryShoulders = new();
     static DateTime _nextRepeat;
     static DateTime _heldSince;
 
@@ -278,6 +279,7 @@ static class GameControllerInput
         _selectHeld=source.Back;
         if (SaveChord.UpdateChord(together, anyHeld, ControllerNavigation.CanSavePlayState()))
             ControllerNavigation.OpenPlayOptions();
+        ControllerNavigation.SwitchLibraryView(LibraryShoulders, source);
         int section = SectionButtons.Update(source.LeftTrigger, source.RightTrigger, ControllerNavigation.CanChangeSection());
         if (section != 0) ControllerNavigation.ChangeSection(section);
         if (SaveChord.Consuming)
@@ -285,6 +287,7 @@ static class GameControllerInput
         if (!saw)
         {
             SectionButtons.Reset();
+            LibraryShoulders.Reset();
             if (!_presentedPad)
                 return;
             _presentedPad = false;

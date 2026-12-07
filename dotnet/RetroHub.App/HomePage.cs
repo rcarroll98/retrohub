@@ -5,25 +5,22 @@ namespace RetroHub.App;
 
 public class HomePage : ContentPage, ISpatialFocus
 {
+    internal const string SortByPlayFrequency = "sortConsolesByPlayFrequency";
+    internal const string SortGamesByPlayFrequency = "sortGamesByPlayFrequency";
+    internal const string DeviceSystemsOnly = "libraryDeviceSystemsOnly";
     readonly AppState _state;
     readonly bool _wide;
     readonly ContentView _continueSlot = new();
     readonly VerticalStackLayout _library = new() { Spacing = Chrome.Dp(22) };
     readonly List<VisualElement> _consoleShelves=[];
     readonly Dictionary<string,string> _shelfSelections=[];
+    IReadOnlyDictionary<string, IReadOnlyList<LibraryGameVersion>> _gameVersions =
+        new Dictionary<string, IReadOnlyList<LibraryGameVersion>>();
     RecentMediaScene? _recentScene;
     readonly BoxView _libraryStartSpace=new() {Color=Colors.Transparent,InputTransparent=true};
     bool _recentFocused=true;
     double _rowFadeTarget=1;
     readonly BoxView _libraryEndSpace = new() { Color=Colors.Transparent,InputTransparent=true };
-    readonly Label _peers = new()
-    {
-        AutomationId = "PeerStatus",
-        TextColor = Palette.Muted,
-        FontSize = Chrome.Dp(14),
-        HorizontalTextAlignment = TextAlignment.Start,
-        HorizontalOptions = LayoutOptions.Start
-    };
     readonly Label _notice = new()
     {
         TextColor = Palette.Text,
@@ -55,8 +52,8 @@ public class HomePage : ContentPage, ISpatialFocus
     readonly Picker _metadataScope = new() { Title = "Catalog", TextColor = Palette.Text, AutomationId = "TagViewScope" };
     readonly Picker _metadataTag = new() { Title = "Tag", TextColor = Palette.Text, AutomationId = "TagViewFilter" };
     readonly Picker _metadataSort = new() { Title = "Sort", TextColor = Palette.Text, AutomationId = "TagViewSort" };
-    readonly Entry _metadataSearch = Chrome.Input("Search game title or series");
-    View? _metadataControls;
+    readonly Entry _metadataSearch = Chrome.Input("Search titles or describe a game");
+    bool _browseCatalog;
     int _metadataPage, _searchVersion;
 
     View BuildMetadataControls()
@@ -72,85 +69,169 @@ public class HomePage : ContentPage, ISpatialFocus
         _metadataSearch.TextChanged += (_, _) => { int version = ++_searchVersion; Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(220), () => { if (version == _searchVersion) Changed(); }); };
         var filters = new FlexLayout { Direction = Microsoft.Maui.Layouts.FlexDirection.Row, Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Center };
         foreach (var picker in new[] { _metadataScope, _metadataTag, _metadataSort }) { picker.WidthRequest = Chrome.Dp(_wide ? 210 : 150); picker.Margin = Chrome.Thick(0, 0, 8, 8); filters.Add(picker); }
-        var field = Chrome.Field(_metadataSearch); field.WidthRequest = Chrome.Dp(_wide ? 280 : 220); filters.Add(field);
-        return new VerticalStackLayout { Spacing = Chrome.Dp(8), Children =
+        filters.Add(TextAction("Add game", "AddGame", AddFileAsync));
+        filters.Add(TextAction("Sync", "SyncLibrary", SyncAsync));
+        filters.IsVisible = false;
+        var tools = new Grid { ColumnSpacing = Chrome.Dp(12), ColumnDefinitions =
+            { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Auto) } };
+        tools.Add(Chrome.Field(_metadataSearch));
+        var filtersAction = TextAction("Filters", "DiscoverFilters", () =>
         {
-            new Label { Text = "Tags", TextColor = Palette.Text, FontSize = Chrome.Dp(21), FontAttributes = FontAttributes.Bold },
-            filters,
-            new Label { Text = "Wikipedia genre/player tags and optional AI suggestions · search by title or series. Discovery entries contain no game files.", TextColor = Palette.Muted, FontSize = Chrome.Dp(12) }
-        }};
+            UnfocusInput(_metadataSearch);
+            filters.IsVisible = !filters.IsVisible;
+            ControllerNavigation.SyncVisible();
+            return Task.CompletedTask;
+        });
+        var catalogAction = TextAction("Browse catalog", "DiscoverCatalog", () => Task.CompletedTask);
+        catalogAction.OnActivate = () =>
+        {
+            _browseCatalog = !_browseCatalog;
+            if (catalogAction.Child is Label label) label.Text = _browseCatalog ? "Show feed" : "Browse catalog";
+            Changed();
+            return Task.CompletedTask;
+        };
+        tools.Add(filtersAction, 1);
+        tools.Add(catalogAction, 2);
+        return new VerticalStackLayout { Spacing = Chrome.Dp(8), Children = { tools, filters } };
     }
 
-    void ShowMetadataCatalog(Catalog catalog)
+    void ShowMetadataCatalog(Catalog catalog, IReadOnlyList<LibraryEntry> games, IReadOnlyList<DiscoverFeedRow> feed,
+        (IReadOnlyList<MetadataCard> Games, long Total) page, bool showCatalog, IReadOnlySet<string>? systems)
     {
-        if (_metadataPage == 0 && string.IsNullOrWhiteSpace(_metadataSearch.Text) && _metadataTag.SelectedIndex <= 0 && _metadataScope.SelectedIndex is 0 or 3)
-            ShowCuratedCollections(catalog);
-        string scope = _metadataScope.SelectedIndex switch { 1 => "library", 2 => "local", 3 => "discovery", _ => "all" };
-        string tag = _metadataTag.SelectedIndex > 0 ? _metadataTag.SelectedItem as string ?? "" : "";
-        var page = catalog.BrowseMetadataPage(scope, tag, _metadataSearch.Text?.Trim() ?? "", _metadataSort.SelectedIndex == 1, _metadataPage, supportedOnly:true);
-        _library.Add(new Label { Text = $"{page.Total:N0} matching games · supported emulator systems · page {_metadataPage + 1}", TextColor = Palette.Muted });
-        var grid = new FlexLayout { Direction = Microsoft.Maui.Layouts.FlexDirection.Row, Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap, AlignItems = Microsoft.Maui.Layouts.FlexAlignItems.Start };
-        var owned = catalog.Library().ToDictionary(g => g.Id);
-        foreach (var card in page.Games)
+        var links = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+        if (feed.Count > 0) ShowDiscoverFeed(catalog, games, feed, links);
+        if (!showCatalog)
         {
-            View cell;
-            if (!card.Discovery && owned.TryGetValue(card.Id, out var game)) cell = GameCell(catalog, game, false);
-            else
-            {
-                var display = new LibraryEntry(card.Id, card.Title, card.System, false, "Discovery metadata", false);
-                var column = new VerticalStackLayout { Spacing = 6, WidthRequest = CellWidth };
-                column.Add(ArtworkService.Cover(display, CellWidth, CoverHeight,catalog));
-                column.Add(new Label { Text = card.Title, FontSize = 15, FontAttributes = FontAttributes.Bold, TextColor = Palette.Text, HeightRequest = 40, MaxLines = 2, LineBreakMode = LineBreakMode.TailTruncation });
-                string year = catalog.WikipediaReleaseYear(card.Id);
-                string platform = LibraryText.SystemLabel(card.System);
-                column.Add(new Label { Text = year.Length > 0 ? year + " · " + platform : platform, TextColor = Palette.Muted, FontSize = 12, MaxLines = 1, LineBreakMode = LineBreakMode.TailTruncation });
-                var sourceTags = catalog.WikipediaTags(card.Id);
-                string tagText = sourceTags.Count > 0 ? string.Join(" · ",sourceTags.Take(2)) : card.Insight?.Tags.Count > 0 ? "AI · " + string.Join(" · ",card.Insight.Tags.Take(2).Select(t=>t.Tag)) : "";
-                column.Add(new Label { Text = tagText, TextColor = Palette.Muted, FontSize = 12, HeightRequest = 32, MaxLines = 2, LineBreakMode = LineBreakMode.TailTruncation });
-                var host = new ConsoleFocusHost { LiftOnFocus=true, Inset=0, Child = column, AutomationId = "Discovery-" + card.Id, OnActivate = () => Navigation.PushAsync(new DiscoveryDetailsPage(_state, card.Id)) };
-                host.FocusChanged = focused => FocusArtwork(host, display, focused); cell = host;
-            }
-            cell.Margin = new Thickness(0, 0, 18, 20); grid.Add(cell);
+            if (systems is { Count: 0 }) _library.Add(new Label { Text = "Add a game on this device to see its system here.", TextColor = Palette.Muted });
+            ShowCuratedCollections(catalog, links, systems);
+            _library.Add(links);
+            return;
         }
-        _library.Add(grid);
-        if (page.Games.Count == 0) _library.Add(new Label { Text = "No matching games yet. Enable the slow metadata queue in Options to grow the discovery catalog and add tags.", TextColor = Palette.Muted });
+        if (page.Games.Count == 0)
+        {
+            if (feed.Count == 0)
+                _library.Add(new Label { Text = "No matching games", TextColor = Palette.Muted });
+            if (links.Children.Count > 0) _library.Add(links);
+            return;
+        }
+        var owned = games.ToDictionary(g => g.Id);
+        var results = page.Games.Select(card => !card.Discovery && owned.TryGetValue(card.Id, out var game) ? game :
+            new LibraryEntry(card.Id, card.Title, card.System, false, "Discovery metadata", false)).ToArray();
+        string title = page.Total == 1 ? "1 matching game" : $"{page.Total:N0} matching games";
+        AddDiscoverShelf(catalog, title, "Discover-CatalogResults", results,
+            game => owned.TryGetValue(game.Id, out var copy) ? OpenDetailsAsync(copy, null) :
+                Navigation.PushAsync(new DiscoveryDetailsPage(_state, game.Id)), page.Games.All(card => !card.Discovery));
+        if (links.Children.Count > 0) _library.Add(links);
+        if (page.Total <= 24) return;
         var controls = new HorizontalStackLayout { Spacing = Chrome.Dp(12) };
-        var previous = Chrome.Plain(new Button { Text = "Previous page", IsEnabled = _metadataPage > 0 });
-        previous.Clicked += (_, _) => { _metadataPage--; _librarySignature = null; Show(); };
-        var next = Chrome.Plain(new Button { Text = "Next page", IsEnabled = ((long)_metadataPage + 1) * 24 < page.Total });
-        next.Clicked += (_, _) => { _metadataPage++; _librarySignature = null; Show(); };
-        controls.Add(previous); controls.Add(next); _library.Add(controls);
+        if (_metadataPage > 0) controls.Add(LibraryLink("Previous page", "DiscoverPrevious", () => ChangeCatalogPage(-1)));
+        if (((long)_metadataPage + 1) * 24 < page.Total) controls.Add(LibraryLink("Next page", "DiscoverNext", () => ChangeCatalogPage(1)));
+        _library.Add(controls);
     }
-    void ShowCuratedCollections(Catalog catalog)
+
+    Task ChangeCatalogPage(int direction)
     {
-        _library.Add(LibraryPresentation.Heading("AI collections"));
-        _library.Add(new Label { Text="Local AI collections · exact source quotes and a separate meaning review. Uncertain memberships stay hidden.",FontSize=12,TextColor=Palette.Muted });
-        _library.Add(LibraryLink("Browse all series", "BrowseAllSeries",()=>Navigation.PushAsync(new CollectionBrowserPage(_state,"series"))));
-        var collections=catalog.FeaturedCollections();
-        if(collections.Count==0) _library.Add(new Label { Text="Collections are growing. Featured shelves appear when at least three supported games qualify. Smaller themes remain in Browse all AI collections.",FontSize=14,TextColor=Palette.Muted });
-        foreach(var collection in collections.Take(8))
-        {
-            var section=new VerticalStackLayout { Spacing=8 };
-            section.Add(LibraryPresentation.Heading(collection.Name));
-            section.Add(new Label { Text=collection.Description,FontSize=13,TextColor=Palette.Muted });
-            section.Add(LibraryLink($"View all · {collection.Count} games","Collection-"+collection.Id,()=>Navigation.PushAsync(new CollectionBrowserPage(_state,"generated",collection.Id))));
-            var row=new HorizontalStackLayout { Spacing=14,Padding=new Thickness(4,12,4,8) };
-            foreach(var game in catalog.GeneratedCollectionGames(collection.Id,supportedOnly:true).Take(10))
-            {
-                var display=new LibraryEntry(game.Id,game.Title,game.Platforms,false,"Discovery metadata",false);
-                var host=new ConsoleFocusHost { LiftOnFocus=true,Inset=0,AutomationId="Collection-"+collection.Id+"-"+game.Id,
-                    Child=LibraryPresentation.Poster(display,CellWidth,CoverHeight,catalog),OnActivate=()=>Navigation.PushAsync(new DiscoveryDetailsPage(_state,game.Id,collection.Id)) };
-                host.FocusChanged=focused=>FocusArtwork(host,display,focused); row.Add(host);
-            }
-            section.Add(new ScrollView { Orientation=ScrollOrientation.Horizontal,Content=row }); _library.Add(section);
-        }
-        _library.Add(LibraryLink("Browse all AI collections","AllAiCollections",()=>Navigation.PushAsync(new CollectionBrowserPage(_state,"generated"))));
+        _metadataPage += direction;
+        _librarySignature = null;
+        return ShowAsync();
     }
+
+    void ShowDiscoverFeed(Catalog catalog, IReadOnlyList<LibraryEntry> library, IReadOnlyList<DiscoverFeedRow> feed, Layout links)
+    {
+        var installed = library.Where(game => game.Local).ToLookup(game => OfflineWikipediaTitles.TextKey(game.Title));
+        foreach (var shelf in feed)
+        {
+            var cards = shelf.Cards.ToDictionary(item => item.Game.Id);
+            var entries = shelf.Cards.Select(item => new LibraryEntry(item.Game.Id, item.Series ?? item.Game.Title,
+                item.Game.Platforms, false, "Discovery", false)).ToArray();
+            if (entries.Length > 0) AddDiscoverShelf(catalog, shelf.Title, "Feed-" + shelf.Title, entries, game =>
+            {
+                var card = cards[game.Id];
+                if (card.Series is { } series) return Navigation.PushAsync(new CollectionBrowserPage(_state, "series", series));
+                var local = installed[OfflineWikipediaTitles.TextKey(card.Game.Title)].FirstOrDefault(entry =>
+                    EmulatorChoice.CatalogIncludesPlatform(card.Game.Platforms, entry.SystemName));
+                return local is not null ? OpenDetailsAsync(local, null) :
+                    Navigation.PushAsync(new DiscoveryDetailsPage(_state, game.Id));
+            });
+            if (shelf.Tag is { } tag)
+                links.Add(LibraryLink("Browse " + tag, "FeedTag-" + tag, () =>
+                {
+                    if (!_metadataTag.Items.Contains(tag)) _metadataTag.Items.Add(tag);
+                    _metadataSearch.Text = "";
+                    _metadataTag.SelectedItem = tag;
+                    return Task.CompletedTask;
+                }));
+        }
+    }
+
+    void ShowCuratedCollections(Catalog catalog, Layout links, IReadOnlySet<string>? systems)
+    {
+        foreach (var collection in catalog.FeaturedCollections(systems: systems).Take(2))
+        {
+            var entries = catalog.GeneratedCollectionGames(collection.Id, supportedOnly: true, systems: systems).Take(10)
+                .Select(game => new LibraryEntry(game.Id, game.Title, game.Platforms, false, "Discovery", false)).ToArray();
+            if (entries.Length == 0) continue;
+            AddDiscoverShelf(catalog, collection.Name, "Collection-" + collection.Id, entries,
+                game => Navigation.PushAsync(new DiscoveryDetailsPage(_state, game.Id, collection.Id)));
+            links.Add(LibraryLink($"View {collection.Name}", "OpenCollection-" + collection.Id,
+                () => Navigation.PushAsync(new CollectionBrowserPage(_state, "generated", collection.Id))));
+        }
+        links.Add(LibraryLink("Browse all series", "BrowseAllSeries", () => Navigation.PushAsync(new CollectionBrowserPage(_state, "series"))));
+        links.Add(LibraryLink("AI collections", "AllAiCollections", () => Navigation.PushAsync(new CollectionBrowserPage(_state, "generated"))));
+    }
+
+    internal bool IsDiscover => _discover;
+    internal bool IsDiscoverScroll(ScrollView scroll) => _discover && ReferenceEquals(scroll, _pageScroll);
+    internal bool IsFirstDiscoverShelf(VisualElement scene) => _consoleShelves.Count > 0 && ReferenceEquals(scene.Parent, _consoleShelves[0]);
+
+    internal void UnfocusInput(VisualElement input)
+    {
+#if ANDROID
+        if (_discover && FocusDiscoverRoot() is { } root && input is Entry && Platform.CurrentActivity?.Window is { } window)
+            AndroidX.Core.View.WindowCompat.GetInsetsController(window, root)?.Hide(AndroidX.Core.View.WindowInsetsCompat.Type.Ime());
+#endif
+        input.Unfocus();
+    }
+
+#if ANDROID
+    Android.Views.ViewGroup? FocusDiscoverRoot()
+    {
+        if (Content.Handler?.PlatformView is not Android.Views.ViewGroup root)
+            return null;
+        // Keep native Android focus on the page while the D-pad owns the highlight.
+        // Clearing the only editable view can otherwise send native focus back to Search.
+        root.FocusableInTouchMode = true;
+        root.DescendantFocusability = Android.Views.DescendantFocusability.BeforeDescendants;
+        return root.RequestFocus() ? root : null;
+    }
+#endif
+
+    void AddDiscoverShelf(Catalog catalog, string title, string id, IReadOnlyList<LibraryEntry> games,
+        Func<LibraryEntry, Task> open, bool showAvailability = false)
+    {
+        var block = new VerticalStackLayout { Spacing = Chrome.Dp(8) };
+        block.Add(ConsoleHeading.ShelfTitle(title, id));
+        var sceneId = id + "Flow";
+        RecentMediaScene? flow = null;
+        flow = new RecentMediaScene(catalog, games, game =>
+        {
+            ControllerNavigation.RememberSelection(this, flow);
+            return open(game);
+        }, FocusArtwork, _shelfSelections.GetValueOrDefault(sceneId), isRecent: false,
+            state: showAvailability ? _state : null, identity: sceneId, prefersInitialFocus: _consoleShelves.Count == 0);
+        flow.SizeChanged += (_, _) => UpdateSceneBackdrops();
+        block.Add(flow);
+        block.Add(Chrome.Rule());
+        _consoleShelves.Add(block);
+        _library.Add(block);
+    }
+
+
     readonly Grid _artGlow = new() { BackgroundColor = Colors.Transparent, InputTransparent = true, Opacity = 0 };
     readonly Image _windowsBackdrop=new() {Aspect=Aspect.Fill,InputTransparent=true};
     double _windowsGlowOpacity;
     string? _windowsBackdropKey,_windowsBackdropData;
-    bool UsesWindowsBackdrop=>OperatingSystem.IsWindows()&&!_discover;
+    bool UsesWindowsBackdrop=>OperatingSystem.IsWindows();
     double GlowOpacity
     {
         get=>UsesWindowsBackdrop?_windowsGlowOpacity:_artGlow.Opacity;
@@ -195,8 +276,7 @@ public class HomePage : ContentPage, ISpatialFocus
     }
     void UpdateCoverFlowViewport()
     {
-        _libraryStartSpace.HeightRequest=OperatingSystem.IsWindows()?0:Math.Max(0,_pageScroll.Height*.25);
-        _libraryStartSpace.IsVisible=!OperatingSystem.IsWindows();
+        _libraryStartSpace.HeightRequest=Math.Max(0,_pageScroll.Height*.25);
         if(_pageScroll.Height>100 && _recentScene is {} recent)
             {
                 recent.HeightRequest=Math.Max(220,_pageScroll.Height*.66);
@@ -204,13 +284,15 @@ public class HomePage : ContentPage, ISpatialFocus
             }
         foreach(var shelf in _consoleShelves.OfType<Layout>())
             foreach(var scene in shelf.Children.OfType<RecentMediaScene>())
-                scene.HeightRequest=Math.Max(220,_pageScroll.Height*.66);
+                // Discover's search stays above the row. Leave room for the
+                // selected game's caption and the shared footer on handhelds.
+                scene.HeightRequest=Math.Max(220,_pageScroll.Height*(_discover ? .52 : .66));
         UpdateConsolePreview();
         UpdateSceneBackdrops();
     }
     void UpdateSceneBackdrops()
     {
-        if(!OperatingSystem.IsWindows()||_discover||_artGlow.Width<=0||_artGlow.Height<=0)return;
+        if(!UsesWindowsBackdrop||_artGlow.Width<=0||_artGlow.Height<=0)return;
         int strength=(int)Math.Round(GlowOpacity*255);
         string key=_glowColor.ToRgbaHex()+":"+strength;
         if(key!=_windowsBackdropKey)
@@ -290,29 +372,100 @@ public class HomePage : ContentPage, ISpatialFocus
         await OpenSectionAsync(SectionTriggers.Next(section, direction));
     }
 
-    internal async Task OpenSectionAsync(int section)
+    internal Task SwitchLibraryViewAsync(int direction)
     {
+        if (direction == 0 || _discover == (direction > 0))
+            return Task.CompletedTask;
+        return OpenSectionAsync(direction > 0 ? 3 : 0, direction);
+    }
+
+    internal async Task OpenSectionAsync(int section, int slideDirection = 0)
+    {
+        if (Navigation.NavigationStack.FirstOrDefault() is HomePage root && !ReferenceEquals(root, this))
+        {
+            await root.OpenSectionAsync(section, slideDirection);
+            return;
+        }
         if (_changingSection || Navigation.ModalStack.Count != 0) return;
         _changingSection = true;
+        ScrollView? slide = null;
         try
         {
-            if (section == 0) await Navigation.PopToRootAsync(false);
-            else
+            var current = Navigation.NavigationStack.LastOrDefault();
+            Page target = section switch
             {
-                Page target = section == 1 ? _consoleSection ??= new ConsolesPage(_state) : section == 2 ? _peerSection ??= new PeersPage(_state) : _discoverSection ??= new HomePage(_state, discover: true);
-                var current = Navigation.NavigationStack.LastOrDefault();
-                if (ReferenceEquals(current, target)) return;
-                if (ReferenceEquals(current, Navigation.NavigationStack.FirstOrDefault())) await Navigation.PushAsync(target, false);
-                else if (current is ConsolesPage or PeersPage || current is HomePage { _discover: true })
-                {
-                    Navigation.InsertPageBefore(target, current);
-                    await Navigation.PopAsync(false);
-                }
+                0 => this,
+                1 => _consoleSection ??= new ConsolesPage(_state),
+                2 => _peerSection ??= new PeersPage(_state),
+                _ => _discoverSection ??= new HomePage(_state, discover: true)
+            };
+            if (ReferenceEquals(current, target)) return;
+            if (slideDirection != 0 && current is HomePage from && target is HomePage to)
+            {
+                slide = to._pageScroll;
+                slide.TranslationX = Math.Sign(slideDirection) * Math.Min(Chrome.Dp(200), from.Width * .22);
+                slide.Opacity = .35;
+            }
+            if (section == 0) await Navigation.PopToRootAsync(false);
+            else if (ReferenceEquals(current, Navigation.NavigationStack.FirstOrDefault()))
+                await Navigation.PushAsync(target, false);
+            else if (current is ConsolesPage or PeersPage || current is HomePage { _discover: true })
+            {
+                Navigation.InsertPageBefore(target, current);
+                await Navigation.PopAsync(false);
             }
             ControllerNavigation.SyncVisible();
+            if (slide is not null)
+                await Task.WhenAll(slide.TranslateToAsync(0, 0, 240, Easing.CubicOut),
+                    slide.FadeToAsync(1, 210, Easing.CubicOut));
         }
         catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Section navigation: " + ex.Message); }
-        finally { _changingSection = false; }
+        finally
+        {
+            if (slide is not null)
+            {
+                slide.TranslationX = 0;
+                slide.Opacity = 1;
+            }
+            _changingSection = false;
+        }
+    }
+
+    View LibraryViewHint()
+    {
+        var hint = new HorizontalStackLayout { Spacing = Chrome.Dp(12),
+            HorizontalOptions = LayoutOptions.End, VerticalOptions = LayoutOptions.End, Margin = Chrome.Thick(18, 18) };
+        hint.Add(ViewLabel("LB · Library", "LibraryViewShortcut", -1));
+        hint.Add(ViewLabel("Discover · RB", "DiscoverViewShortcut", 1));
+        var options = Text("SELECT · Options", "OptionsShortcutHint", Colors.White);
+        var optionsTap = new TapGestureRecognizer();
+        optionsTap.Tapped += (_, _) => ControllerNavigation.ToggleAppOptions();
+        options.GestureRecognizers.Add(optionsTap);
+        hint.Add(options);
+        return hint;
+
+        Label ViewLabel(string text, string id, int direction)
+        {
+            bool current = _discover == (direction > 0);
+            var label = Text(text, id, current ? Colors.White : Palette.Muted);
+            if (current)
+            {
+                label.FontAttributes = FontAttributes.Bold;
+                label.InputTransparent = true;
+                SemanticProperties.SetDescription(label, (_discover ? "Discover" : "Library") + ", current view");
+            }
+            else
+            {
+                var tap = new TapGestureRecognizer();
+                tap.Tapped += async (_, _) => await SwitchLibraryViewAsync(direction);
+                label.GestureRecognizers.Add(tap);
+            }
+            return label;
+        }
+
+        Label Text(string text, string id, Color color) => new() { Text = text, AutomationId = id,
+            TextColor = color, FontSize = _wide ? 15 : Chrome.Dp(14),
+            Shadow = new Shadow { Brush = Brush.White, Radius = 12, Opacity = .6f, Offset = new Point(0, 0) } };
     }
 
     public HomePage(AppState state, bool discover = false)
@@ -324,28 +477,19 @@ public class HomePage : ContentPage, ISpatialFocus
         Title = discover ? "Discover" : "RetroHub";
         AutomationId = discover ? "DiscoverScreen" : "HomeScreen";
         BackgroundColor = LibraryPresentation.Background;
+#if ANDROID
+        SafeAreaEdges = SafeAreaEdges.None;
+        _pageScroll.SafeAreaEdges = SafeAreaEdges.None;
+#endif
         NavigationPage.SetHasNavigationBar(this, false);
 
         _library.Padding = Chrome.Thick(0, 4, 0, 0);
-        _metadataControls = BuildMetadataControls(); _metadataControls.IsVisible = _discover;
-
-        _peers.FontSize=_wide?11:Chrome.Dp(12);
-        _peers.MaxLines=1;
         var root = new VerticalStackLayout
         {
-            Padding=_wide&&_discover?new Thickness(24,18):Chrome.Thick(18,12),
+            Padding=Chrome.Thick(18,12),
             Spacing=_wide?16:Chrome.Dp(14)
         };
-        Label? optionsHint=null;
-        if(_discover) { root.Add(Header()); root.Add(Tabs()); }
-        else
-        {
-            optionsHint=new Label { Text="SELECT · Options",TextColor=Colors.White,FontSize=_wide?15:Chrome.Dp(14),
-                AutomationId="OptionsShortcutHint",InputTransparent=true,
-                HorizontalOptions=LayoutOptions.End,VerticalOptions=LayoutOptions.End,Margin=Chrome.Thick(18,18),
-                Shadow=new Shadow { Brush=Brush.White,Radius=12,Opacity=.6f,Offset=new Point(0,0) } };
-        }
-        if(_discover) root.Add(_metadataControls);
+        if (_discover) root.Add(BuildMetadataControls());
         root.Add(_library); root.Add(_notice);
         _pageScroll.Content = root;
         _pageScroll.SizeChanged+=(_,_)=>{_libraryEndSpace.HeightRequest=Math.Max(0,(_pageScroll.Height-CoverHeight)/2);UpdateCoverFlowViewport();};
@@ -356,9 +500,12 @@ public class HomePage : ContentPage, ISpatialFocus
             BackgroundColor = LibraryPresentation.Background,
             RowDefinitions = { new RowDefinition(GridLength.Star) }
         };
+#if ANDROID
+        shell.SafeAreaEdges = SafeAreaEdges.None;
+#endif
         shell.Add(_artGlow);
         shell.Add(_pageScroll);
-        if(optionsHint is not null)shell.Add(optionsHint);
+        shell.Add(LibraryViewHint());
         _boot = _discover ? null : BootSequence.CreateColdStart();
         if (_boot is not null)
         {
@@ -399,6 +546,9 @@ public class HomePage : ContentPage, ISpatialFocus
             shell.Add(_boot);
         }
         Content = shell;
+#if ANDROID
+        if (_discover) shell.Loaded += (_, _) => FocusDiscoverRoot();
+#endif
         Show();
     }
 
@@ -450,17 +600,43 @@ public class HomePage : ContentPage, ISpatialFocus
     {
         int version=++_showRevision;
         var catalog = _state.Catalog;
+        bool sortConsoles = !_discover && Preferences.Get(SortByPlayFrequency, false);
+        bool sortGames = !_discover && Preferences.Get(SortGamesByPlayFrequency, false);
+        bool onlyDeviceSystems = Preferences.Get(DeviceSystemsOnly, false);
+        var playedNewestFirst = RecentPlay.Ids;
+        bool showFeed = _discover && !_browseCatalog && _metadataPage == 0 && _metadataTag.SelectedIndex <= 0 && _metadataScope.SelectedIndex is 0 or 3;
+        string feedQuery = _metadataSearch.Text?.Trim() ?? "";
+        string scope = _metadataScope.SelectedIndex switch { 1 => "library", 2 => "local", 3 => "discovery", _ => "all" };
+        string tag = _metadataTag.SelectedIndex > 0 ? _metadataTag.SelectedItem as string ?? "" : "";
+        bool popular = _metadataSort.SelectedIndex == 1;
+        int pageIndex = _metadataPage;
+        bool showCatalog = _discover && (_browseCatalog || feedQuery.Length > 0 || tag.Length > 0 || popular || scope is "local" or "library");
         try
         {
         var snapshot=await Task.Run(()=>
         {
-            var games=catalog?.UnifiedLibrary()??(IReadOnlyList<LibraryEntry>)Array.Empty<LibraryEntry>();
-            var aliases=catalog?.CanonicalGameIds()??(IReadOnlyDictionary<string,string>)new Dictionary<string,string>();
-            return (Games:games,Aliases:aliases,Peers:PeerConnectionStatus.Summary(catalog?.ListPeers()??[]));
+            var library = catalog?.BrowseLibrary(playedNewestFirst);
+            var games = library?.Games ?? Array.Empty<LibraryEntry>();
+            var systems = onlyDeviceSystems ? LibraryShelves.DeviceSystems(games) : null;
+            if (systems is not null)
+                games = games.Where(game => systems.Contains(ConsoleFolders.SystemFromName(game.SystemName) ?? game.SystemName.Trim().ToLowerInvariant())).ToArray();
+            var aliases = library?.Aliases ?? new Dictionary<string, string>();
+            var counts = sortConsoles || sortGames ? catalog?.PlaySessionCounts(aliases) : null;
+            var shelves = _discover ? Array.Empty<LibraryShelves.Shelf>() : LibraryShelves.Consoles(games, sortConsoles ? counts : null)
+                .Select(shelf => shelf with { Games = LibraryShelves.OrderGames(shelf.Games, sortGames ? counts : null) })
+                .ToArray();
+            var feed = showFeed && catalog is not null
+                ? catalog.DiscoverFeed(LibraryShelves.LastPlayed(games,
+                    playedNewestFirst.Select(id => aliases.GetValueOrDefault(id, id)).Distinct().ToArray(), null), feedQuery, systems)
+                : Array.Empty<DiscoverFeedRow>();
+            var page = showCatalog && catalog is not null
+                ? catalog.BrowseMetadataPage(scope, tag, feedQuery, popular, pageIndex, supportedOnly: true, libraryAliases: aliases, systems: systems)
+                : ((IReadOnlyList<MetadataCard>)Array.Empty<MetadataCard>(), 0L);
+            return (Games:games,Aliases:aliases,Shelves:shelves,Versions:library?.Versions,Feed:feed,Page:page,Systems:systems);
         });
         if(version!=_showRevision||!ReferenceEquals(catalog,_state.Catalog))return;
-        ShowLibrary(catalog,snapshot.Games,snapshot.Aliases);
-        _peers.Text=snapshot.Peers;
+        _gameVersions = snapshot.Versions ?? new Dictionary<string, IReadOnlyList<LibraryGameVersion>>();
+        ShowLibrary(catalog,snapshot.Games,snapshot.Aliases,snapshot.Shelves,snapshot.Feed,snapshot.Page,showCatalog,snapshot.Systems);
         if (_state.LastError is { Length: > 0 } error)
         {
             _notice.Text = error;
@@ -562,11 +738,15 @@ public class HomePage : ContentPage, ISpatialFocus
         return block;
     }
 
-    void ShowLibrary(Catalog? catalog, IReadOnlyList<LibraryEntry> games,IReadOnlyDictionary<string,string> aliases)
+    void ShowLibrary(Catalog? catalog, IReadOnlyList<LibraryEntry> games,IReadOnlyDictionary<string,string> aliases,
+        IReadOnlyList<LibraryShelves.Shelf> shelves,IReadOnlyList<DiscoverFeedRow> feed,(IReadOnlyList<MetadataCard> Games,long Total) page,bool showCatalog,IReadOnlySet<string>? systems)
     {
         bool tags = _discover;
-        if (_metadataControls is not null) _metadataControls.IsVisible = tags;
-        var signature = Signature(catalog, games) + "#tags=" + tags + "#" + (tags ? catalog?.MetadataValue("revision") + _metadataScope.SelectedIndex + ":" + _metadataTag.SelectedIndex + ":" + _metadataSort.SelectedIndex + ":" + _metadataSearch.Text + ":" + _metadataPage : "");
+        var signature = Signature(catalog, games) + "#tags=" + tags + "#" + (tags ? catalog?.MetadataValue("revision") + _metadataScope.SelectedIndex + ":" + _metadataTag.SelectedIndex + ":" + _metadataSort.SelectedIndex + ":" + _metadataSearch.Text + ":" + _metadataPage + ":" + _browseCatalog : "");
+        if (systems is not null) signature += "#deviceSystems=" + string.Join('|', systems.Order());
+        if (!tags) signature += "#" + string.Join('|', shelves.Select(shelf =>
+            shelf.Heading + ":" + string.Join(',', shelf.Games.Select(game => game.Id)))) +
+            "#wrap=" + Preferences.Get(RecentMediaScene.ShrinkWrapPreference, false);
         if (signature == _librarySignature)
         {
             var current=games.ToDictionary(game=>game.Id);
@@ -580,16 +760,23 @@ public class HomePage : ContentPage, ISpatialFocus
             int changed=0;while(changed<Math.Min(previous.Length,signature.Length)&&previous[changed]==signature[changed])changed++;
             Console.WriteLine($"Library layout update at {changed}: {previous.Substring(changed,Math.Min(80,previous.Length-changed))} => {signature.Substring(changed,Math.Min(80,signature.Length-changed))}");
         }
+        var restoreView=ControllerNavigation.PreserveView(this, preferCoverFlow: tags && _consoleShelves.Count == 0);
         _librarySignature = signature;
-        var restoreView=ControllerNavigation.PreserveView(this);
         string? recentSelection=_recentScene?.SelectedGameId;
         foreach(var shelf in _consoleShelves.OfType<Layout>())
             foreach(var scene in shelf.Children.OfType<RecentMediaScene>())
-                _shelfSelections[scene.AutomationId]=scene.SelectedGameId;
+                _shelfSelections[scene.AutomationId]=aliases.GetValueOrDefault(scene.SelectedGameId, scene.SelectedGameId);
         _library.Children.Clear();
         _recentScene=null;
         _consoleShelves.Clear();
-        if (tags && catalog is not null) { ShowMetadataCatalog(catalog);restoreView(); return; }
+        if (tags && catalog is not null)
+        {
+            ShowMetadataCatalog(catalog, games, feed, page, showCatalog, systems);
+            _library.Add(_libraryEndSpace);
+            UpdateCoverFlowViewport();
+            restoreView();
+            return;
+        }
         if (catalog is null || games.Count == 0)
         {
             _library.Add(new Label
@@ -602,7 +789,8 @@ public class HomePage : ContentPage, ISpatialFocus
             return;
         }
 
-        _library.Add(_libraryStartSpace);
+        if (!OperatingSystem.IsAndroid() && !OperatingSystem.IsWindows())
+            _library.Add(_libraryStartSpace);
         string Canonical(string id)=>aliases.TryGetValue(id,out var canonical)?canonical:id;
         var played = LibraryShelves.LastPlayed(games, RecentPlay.Ids.Select(Canonical).Distinct().ToArray(),RecentPlay.Id is {} last?Canonical(last):null);
         if(recentSelection is not null)recentSelection=Canonical(recentSelection);
@@ -615,9 +803,9 @@ public class HomePage : ContentPage, ISpatialFocus
             var heading=ConsoleHeading.Recent();SemanticProperties.SetDescription(heading,"Recent");
             _library.Add(new VerticalStackLayout {Spacing=Chrome.Dp(8),Children={heading,recentScene}});
         }
-        foreach (var console in LibraryShelves.Consoles(games))
+        foreach (var console in shelves)
         {
-            var shelf=Shelf(console.Heading,"Section-"+console.Heading,console.Games,catalog,recent:false);
+            var shelf=Shelf(console.Heading,"Section-"+console.Heading,console.Games,catalog);
             SetShelfPreview(shelf,_rowFadeTarget);_consoleShelves.Add(shelf);_library.Add(shelf);
         }
         _library.Add(_libraryEndSpace);
@@ -628,12 +816,11 @@ public class HomePage : ContentPage, ISpatialFocus
     Task OpenDetailsAsync(LibraryEntry game,VisualElement? selected)
     {
         ControllerNavigation.RememberSelection(this,selected);
-        return Navigation.PushAsync(new GameDetailsPage(_state,game));
+        return Navigation.PushAsync(new GameDetailsPage(_state,game,_gameVersions.GetValueOrDefault(game.Id)));
     }
 
-    View Shelf(string heading, string automationId, IReadOnlyList<LibraryEntry> games, Catalog catalog, bool recent)
+    View Shelf(string heading, string automationId, IReadOnlyList<LibraryEntry> games, Catalog catalog)
     {
-        games=games.OrderBy(game=>game.Title,StringComparer.CurrentCultureIgnoreCase).ToArray();
         var block=new VerticalStackLayout {Spacing=Chrome.Dp(8)};
         if(games.Count==0)return block;
         block.Add(ConsoleHeading.Create(heading,games[0].SystemName,automationId));
@@ -673,32 +860,6 @@ public class HomePage : ContentPage, ISpatialFocus
         host.FocusChanged=focused=>FocusArtwork(host,game,focused); return host;
     }
 
-    View GameCell(Catalog catalog, LibraryEntry game, bool recent)
-    {
-        var column = new VerticalStackLayout
-        {
-            Spacing = Chrome.Dp(4),
-            WidthRequest = CellWidth,
-            HorizontalOptions = LayoutOptions.Start
-        };
-        column.Add(LibraryPresentation.Poster(game,CellWidth,CoverHeight,catalog));
-        column.Spacing=0;
-        string fileKey=catalog.GameFileHash(game.Id)??game.Id;
-        column.Add(new GameAvailabilityStrip(game,catalog,_state,fileKey,CellWidth));
-        var canPlay = LibraryText.CanPlay(game);
-        var mark = recent ? "Recent" : "";
-        var host = new ConsoleFocusHost
-        {
-            LiftOnFocus = true,
-            AutomationId = mark + "Cover-" + LibraryText.SystemLabel(game.SystemName)+"-"+(catalog.GameFileHash(game.Id)??game.Id),
-            Inset=0,
-        };
-        host.OnActivate=()=>OpenDetailsAsync(game,host);
-        host.FocusChanged = focused => FocusArtwork(host, game, focused);
-        host.Child = column;
-        return host;
-    }
-
     ConsoleFocusHost LibraryLink(string text, string automationId, Func<Task> action)
     {
         var link = new ConsoleFocusHost
@@ -715,112 +876,6 @@ public class HomePage : ContentPage, ISpatialFocus
             HorizontalTextAlignment = TextAlignment.Start
         };
         return link;
-    }
-
-    View Header()
-    {
-        var brand = new Label
-        {
-            Text = "RetroHub",
-            TextColor = Palette.Text,
-            FontSize = _wide ? 22 : Chrome.Dp(20),
-            FontAttributes = FontAttributes.Bold,
-            VerticalOptions = LayoutOptions.Center,
-            HorizontalTextAlignment = TextAlignment.Start
-        };
-        var settings = new ConsoleFocusHost
-        {
-            AutomationId = "SettingsButton",
-            Inset = _wide?6:Chrome.Dp(6),
-            OnActivate = EditFoldersAsync
-        };
-        settings.Child = new Label
-        {
-            Text = "Options",
-            TextColor = Palette.Text,
-            FontSize = _wide?16:Chrome.Dp(17),
-            VerticalOptions = LayoutOptions.Center,
-            HorizontalTextAlignment = TextAlignment.Start
-        };
-        var bar = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(GridLength.Auto)
-            }
-        };
-        var identity=new VerticalStackLayout { Spacing=4,Children={brand,_peers} };
-        bar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        bar.ColumnSpacing=_wide?14:Chrome.Dp(8);
-        bar.Add(identity); bar.Add(LibraryHeader(true),1); bar.Add(settings,2);
-        return bar;
-    }
-
-    View Tabs()
-    {
-        return new HorizontalStackLayout
-        {
-            Spacing = Chrome.Dp(_wide ? 16 : 12),
-            Children =
-            {
-                Tab("Library", "TabLibrary", !_discover, () => _discover ? OpenSectionAsync(0) : _pageScroll.ScrollToAsync(0, 0, true)),
-                Tab("Consoles", "TabConsoles", false, () => OpenSectionAsync(1)),
-                Tab("Peers", "TabPeers", false, () => OpenSectionAsync(2)),
-                Tab("Discover", "TabDiscover", _discover, () => _discover ? _pageScroll.ScrollToAsync(0, 0, true) : OpenSectionAsync(3)),
-                Tab("Settings", "TabSettings", false, () => Navigation.PushAsync(new EmulatorSettingsPage(_state)))
-            }
-        };
-    }
-
-    ConsoleFocusHost Tab(string text, string automationId, bool selected, Func<Task> action)
-    {
-        var host = new ConsoleFocusHost
-        {
-            AutomationId = automationId,
-            Inset = _wide?6:Chrome.Dp(6),
-            OnActivate = action
-        };
-        host.Child = new Label
-        {
-            Text = text,
-            TextColor = selected ? Palette.Text : Palette.Muted,
-            FontSize = _wide ? 16 : Chrome.Dp(16),
-            FontAttributes = selected ? FontAttributes.Bold : FontAttributes.None,
-            HorizontalTextAlignment = TextAlignment.Start
-        };
-        return host;
-    }
-
-    View LibraryHeader(bool compact=false)
-    {
-        var title = new Label
-        {
-            Text = "Library",
-            TextColor = Palette.Text,
-            FontSize = _wide ? 22 : Chrome.Dp(20),
-            FontAttributes = FontAttributes.Bold,
-            VerticalOptions = LayoutOptions.Center,
-            HorizontalTextAlignment = TextAlignment.Start
-        };
-        var row = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(GridLength.Auto),
-                new ColumnDefinition(GridLength.Auto)
-            },
-            ColumnSpacing = Chrome.Dp(12)
-        };
-        title.IsVisible=!compact; row.Add(title);
-        var add = TextAction("Add", "AddGame", AddFileAsync);
-        var sync = TextAction("Sync", "SyncLibrary", SyncAsync);
-        Grid.SetColumn(add, 1);
-        Grid.SetColumn(sync, 2);
-        row.Add(add);
-        row.Add(sync);
-        return row;
     }
 
     ConsoleFocusHost TextAction(string text, string automationId, Func<Task> action)

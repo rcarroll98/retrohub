@@ -127,6 +127,9 @@ public sealed partial class PeerNode
         if(response.Status==404) response=await SendSignedAsync(peer.MagicDns,peer.Port,"GET","/v1/catalog",[],null,ct);
         if(response.Status==404) return; // Older peers still sync their saves normally.
         if(response.Status!=200) throw new PeerException(response.Status,"Catalog sync failed.");
+        // Covers should arrive during the first exchange, even when the larger
+        // metadata tables take several exchanges to finish.
+        await SyncArtworkFromAsync(peer, ct);
         var tables=JsonSerializer.Deserialize(response.Body,RetroJsonContext.Default.ListCatalogTable)??[];
         var local=Catalog.SharedCatalogIndex().ToDictionary(t=>t.Name);
         foreach(var table in tables)
@@ -146,7 +149,14 @@ public sealed partial class PeerNode
                 Catalog.SetMetadataValue(checkpoint,table.Hash+":"+Math.Min(offset+20,table.Rows));
             }
         }
+        // Recommendations are derived from the synced guides when a series is
+        // opened, and persisted by the background series worker.
+    }
+
+    async Task SyncArtworkFromAsync(PeerRecord peer, CancellationToken ct)
+    {
         var artResponse=await SendSignedAsync(peer.MagicDns,peer.Port,"GET","/v1/catalog-art",[],null,ct);
+        if(artResponse.Status==404) return;
         if(artResponse.Status!=200) throw new IOException("Artwork inventory unavailable.");
         var artwork=JsonSerializer.Deserialize(artResponse.Body,RetroJsonContext.Default.ListSharedArtwork)??[];
         if(artwork.Count>200000) throw new IOException("Artwork inventory too large.");
@@ -169,9 +179,6 @@ public sealed partial class PeerNode
             try { using(var output=File.Create(temporary)) await input.CopyToAsync(output,ct); File.Move(temporary,path,true); File.SetLastWriteTimeUtc(path,art.ModifiedAt.UtcDateTime); }
             finally { if(File.Exists(temporary)) File.Delete(temporary); }
         }
-        // Recommendations are derived from the synced guides when a series is
-        // opened, and persisted by the background series worker. Rebuilding all
-        // series here repeatedly monopolizes the catalog lock during browsing.
     }
     OutgoingResponse? SharedCatalogResponse(IncomingRequest request)
     {

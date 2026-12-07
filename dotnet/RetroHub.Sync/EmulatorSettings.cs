@@ -100,13 +100,19 @@ public static class EmulatorSettings
         catalog.SetMetadataValue(Storage(engine,game), "{}");
         if(game is not null)catalog.SetMetadataValue("graphics-resolution-"+game, "");
     }
-    public static void Prepare(Catalog catalog, EmulatorEngine engine, string game, string directory)
+    public static int? Prepare(Catalog catalog, EmulatorEngine engine, string game, string directory)
     {
         var rows = Schema(engine).Where(r => r.ReadOnly.Length == 0).ToArray();
-        if(int.TryParse(catalog.MetadataValue("graphics-resolution-"+game),out var legacy) && legacy is >=1 and <=4 && !Overrides(catalog,engine,game).ContainsKey(ResolutionKey(engine)))
+        int? legacyResolution = null;
+        if (engine != EmulatorEngine.Xbox &&
+            int.TryParse(catalog.MetadataValue("graphics-resolution-" + game), out var legacy) &&
+            legacy is >= 1 and <= 4)
         {
-            var resolution=rows.FirstOrDefault(r=>r.Key==ResolutionKey(engine));
-            if(resolution is not null)Save(catalog,engine,game,resolution,legacy.ToString(CultureInfo.InvariantCulture));
+            var resolution = rows.FirstOrDefault(r => r.Key == ResolutionKey(engine));
+            if (resolution is null)
+                legacyResolution = legacy;
+            else if (!Overrides(catalog, engine, game).ContainsKey(resolution.Key))
+                Save(catalog, engine, game, resolution, legacy.ToString(CultureInfo.InvariantCulture));
         }
         var defaults = Overrides(catalog,engine,null); var own = Overrides(catalog,engine,game);
         var values = new Dictionary<string,string>();
@@ -134,6 +140,7 @@ public static class EmulatorSettings
                 Write(Path.Combine(directory,"xemu.toml."+part+".profile"),output.ToString().ReplaceLineEndings("\n"));
             }
         }
+        return legacyResolution;
     }
     static void Write(string path,string text)
     {
@@ -156,8 +163,8 @@ internal static partial class EmuLibrary
             _=>LibraryNames()[0]
         };
         string Locate(string relative)=>_libraryDirectory is {} directory && File.Exists(Path.Combine(directory,relative))?Path.Combine(directory,relative):RuntimePath(relative);
-        string path=OperatingSystem.IsWindows()&&ps2?Locate(NativePs2.RelativePath)
-            :OperatingSystem.IsWindows()&&engine==EmulatorEngine.Ppsspp?Locate(NativePs2.PspRelativePath)
+        string path=OperatingSystem.IsWindows()&&ps2?Locate(NativeCoreRuntime.RelativePath)
+            :OperatingSystem.IsWindows()&&engine==EmulatorEngine.Ppsspp?Locate(NativeCoreRuntime.PspRelativePath)
             :Path.Combine(_libraryDirectory??AppContext.BaseDirectory,file);
         string prefix=ps2?"ps2":engine==EmulatorEngine.Ppsspp?"ppsspp":engine==EmulatorEngine.Dolphin?"dolphin":OperatingSystem.IsAndroid()?"hakux":"xbox";
         return(path,"rh_"+prefix+"_settings_json");

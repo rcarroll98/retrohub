@@ -11,7 +11,37 @@ public class MainActivity : MauiAppCompatActivity
 {
     const int FolderRequest = 21064;
     const int XboxRequest = 21065;
+    const int Xbox360Request = 21066;
     TaskCompletionSource<long>? _xbox;
+    TaskCompletionSource<(long PlayedMs, bool CleanStop)>? _xbox360;
+
+    internal async Task<long> RunXbox360Async(string game, AppState state, string gameId, bool resumeLatest)
+    {
+#if RETROHUB_XENDROID
+        if (_xbox360 is not null) throw new InvalidOperationException("An Xbox 360 game is already open.");
+        var pending = new TaskCompletionSource<(long PlayedMs, bool CleanStop)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var intent = new Intent();
+        intent.SetClassName(PackageName!, "local.retrohub.emulation.Xbox360PlayerActivity");
+        intent.PutExtra("game", game);
+        intent.PutExtra("controller", AndroidControllerInputHasGamepad());
+        using var states = new AndroidXbox360States(state, gameId, game, resumeLatest);
+        intent.PutExtra("stateHost", states.Endpoint);
+        _xbox360 = pending;
+        try { StartActivityForResult(intent, Xbox360Request); }
+        catch { _xbox360 = null; throw; }
+        var result = await pending.Task;
+        if (result.CleanStop) await states.SyncNormalSaveOnExitAsync();
+        return result.PlayedMs;
+#else
+        await Task.CompletedTask;
+        throw new InvalidOperationException("Xendroid+ is unavailable in this RetroHub build.");
+#endif
+    }
+
+#if RETROHUB_XENDROID
+    private static bool AndroidControllerInputHasGamepad() => InputDevice.GetDeviceIds()?
+        .Any(id => InputDevice.GetDevice(id)?.SupportsSource(InputSourceType.Gamepad) == true) == true;
+#endif
     public Task<long> RunXboxAsync(string game, string save, string gameId, string deviceId)
     {
         if (_xbox is not null) throw new InvalidOperationException("An Xbox game is already open.");
@@ -25,7 +55,6 @@ public class MainActivity : MauiAppCompatActivity
     TaskCompletionSource<Android.Net.Uri?>? _folder;
     readonly AndroidControllerInput _controllers = new();
     Microsoft.Maui.Dispatching.IDispatcherTimer? _controllerTimer;
-    private bool _gameFullscreen;
     private bool _resumed;
     private bool _focused;
 
@@ -35,9 +64,8 @@ public class MainActivity : MauiAppCompatActivity
             RetroHub.Sync.EmulatorSession.SetPspHostActive(_resumed && _focused);
     }
 
-    internal void SetGameFullscreen(bool enabled)
+    internal void ApplyImmersiveMode()
     {
-        _gameFullscreen = enabled;
         var window = Window;
         if (window is null) return;
         AndroidX.Core.View.WindowCompat.SetDecorFitsSystemWindows(window, false);
@@ -48,13 +76,12 @@ public class MainActivity : MauiAppCompatActivity
         bars.SystemBarsBehavior = AndroidX.Core.View.WindowInsetsControllerCompat.BehaviorShowTransientBarsBySwipe;
         bars.Hide(AndroidX.Core.View.WindowInsetsCompat.Type.SystemBars());
         var attributes = window.Attributes;
-        if (attributes is not null)
+        if (attributes is not null && attributes.LayoutInDisplayCutoutMode != LayoutInDisplayCutoutMode.ShortEdges)
         {
-            attributes.LayoutInDisplayCutoutMode = enabled
-                ? LayoutInDisplayCutoutMode.ShortEdges : LayoutInDisplayCutoutMode.Default;
+            attributes.LayoutInDisplayCutoutMode = LayoutInDisplayCutoutMode.ShortEdges;
             window.Attributes = attributes;
+            decor.RequestApplyInsets();
         }
-        decor.RequestApplyInsets();
     }
 
     public override void OnWindowFocusChanged(bool hasFocus)
@@ -76,7 +103,7 @@ public class MainActivity : MauiAppCompatActivity
         base.OnResume();
         _resumed = true;
         UpdatePspFocus();
-        SetGameFullscreen(_gameFullscreen);
+        ApplyImmersiveMode();
         (GetSystemService(InputService) as Android.Hardware.Input.InputManager)?.RegisterInputDeviceListener(_controllers, null);
         if (_controllerTimer is null)
         {
@@ -111,6 +138,14 @@ public class MainActivity : MauiAppCompatActivity
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);
+        if (requestCode == Xbox360Request)
+        {
+            var player = Interlocked.Exchange(ref _xbox360, null);
+            if (resultCode == Result.Ok)
+                player?.TrySetResult((data?.GetLongExtra("playedMs", 0) ?? 0, data?.GetBooleanExtra("cleanStop", false) == true));
+            else player?.TrySetException(new IOException(data?.GetStringExtra("error") ?? "The Xbox 360 player closed unexpectedly."));
+            return;
+        }
         if (requestCode == XboxRequest)
         {
             var xbox = Interlocked.Exchange(ref _xbox, null);

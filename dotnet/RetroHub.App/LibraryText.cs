@@ -53,6 +53,9 @@ static class LibraryText
             case "xbox":
             case "xiso":
                 return "Xbox";
+            case "xbox360":
+            case "xbox 360":
+                return "Xbox 360";
             case "homebrew":
                 return "Homebrew";
             default:

@@ -1,6 +1,7 @@
 namespace RetroHub.Sync;
 
 public sealed record GameDeviceCopy(string DeviceId,string Name,bool Local,bool Confirmed,string Status,DateTimeOffset? ConfirmedAt);
+public sealed record LibraryGameVersion(LibraryEntry Game, string FileTitle);
 
 public sealed partial class Catalog
 {
@@ -44,6 +45,60 @@ public sealed partial class Catalog
     public LibraryEntry? UnifiedGame(string id)
     {
         var ids=MatchingGameIds(id).ToHashSet();return UnifiedLibrary().FirstOrDefault(g=>ids.Contains(g.Id));
+    }
+
+    public (IReadOnlyList<LibraryEntry> Games, IReadOnlyDictionary<string, string> Aliases,
+        IReadOnlyDictionary<string, IReadOnlyList<LibraryGameVersion>> Versions) BrowseLibrary(
+            IReadOnlyList<string> playedNewestFirst)
+    {
+        lock (_gate)
+        {
+            var exactCopies = CanonicalGameIds();
+            var playedRanks = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (int i = 0; i < playedNewestFirst.Count; i++)
+            {
+                string id = playedNewestFirst[i];
+                playedRanks.TryAdd(exactCopies.GetValueOrDefault(id, id), i);
+            }
+
+            // Browse grouping is based on what the user sees. Keep MatchingGameIds
+            // and the save APIs tied to an exact ROM and console.
+            var groups = UnifiedLibrary().GroupBy(game => (System: LibraryShelves.Heading(ConsoleKey(game.SystemName)).ToUpperInvariant(),
+                Title: string.IsNullOrWhiteSpace(game.Title) ? game.Id : game.Title.Normalize().ToUpperInvariant()
+                    .Replace('’', '\'').Replace('–', '-').Replace('—', '-')));
+            var cards = new List<LibraryEntry>();
+            var visibleIds = new Dictionary<string, string>(StringComparer.Ordinal);
+            var versions = new Dictionary<string, IReadOnlyList<LibraryGameVersion>>(StringComparer.Ordinal);
+            foreach (var group in groups)
+            {
+                var options = group.OrderByDescending(game => game.Local)
+                    .ThenBy(game => playedRanks.GetValueOrDefault(game.Id, int.MaxValue))
+                    .ThenBy(game => game.Id, StringComparer.Ordinal).ToArray();
+                var primary = options[0];
+                cards.Add(primary);
+                foreach (var option in options) visibleIds[option.Id] = primary.Id;
+                if (options.Length < 2) continue;
+
+                var copies = options.Select(game => new LibraryGameVersion(game,
+                    GameFileName(game.Id) ?? OriginalTitle(game.Id) ?? game.Title)).ToArray();
+                var repeatedLabels = copies.GroupBy(copy => copy.FileTitle, StringComparer.OrdinalIgnoreCase)
+                    .Where(label => label.Count() > 1).Select(label => label.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                versions[primary.Id] = copies.Select((copy, index) => repeatedLabels.Contains(copy.FileTitle)
+                    ? copy with { FileTitle = $"{copy.FileTitle} · Copy {index + 1}" }
+                    : copy).ToArray();
+            }
+
+            var aliases = exactCopies.ToDictionary(pair => pair.Key, pair => visibleIds.GetValueOrDefault(pair.Value, pair.Value));
+            return (cards, aliases, versions);
+        }
+    }
+
+    private string? OriginalTitle(string id)
+    {
+        using var command = _db.CreateCommand();
+        command.CommandText = "SELECT Title FROM Games WHERE Id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        return command.ExecuteScalar() as string;
     }
     void EnsureGameDevices()=>Execute("""
         CREATE TABLE IF NOT EXISTS GameDeviceInventory(DeviceId TEXT PRIMARY KEY,ConfirmedAt TEXT NOT NULL);

@@ -41,4 +41,35 @@ public sealed class SupportedDiscoveryTests
         Assert.Equal(supported.Id,Assert.Single(c.GeneratedCollectionGames(collection.Id,supportedOnly:true)).Id);
         Assert.Equal(2,Assert.Single(c.GeneratedCollections()).Count);
     }
+
+    [Fact]
+    public void Device_systems_filter_browse_recommendations_series_and_collections()
+    {
+        using var catalog = Catalog.Open(":memory:", "test", "test");
+        OfflineWikipediaGame Game(string suffix, string title, string platform) =>
+            new("wiki_12345678901234567890123" + suffix, title, title, "The game explores clockwork cities.",
+                platform, "Example series", "", "", "2001", "Adventure", "Single-player", "https://en.wikipedia.org/wiki/Example");
+        var peerOnly = Game("1", "A Clockwork Wii game", "Wii");
+        var deviceSystem = Game("2", "B Clockwork multiplatform game", "Nintendo GameCube, Wii");
+        catalog.ImportOfflineWikipediaBatch([peerOnly, deviceSystem]);
+        var batch = catalog.NextCollectionSources("model");
+        catalog.SaveGeneratedCollections("model", batch, [new("Mechanical worlds", "Clockwork settings.",
+            [new(peerOnly.Id, "clockwork cities", "supported", .95, "Test review", "test-review"),
+             new(deviceSystem.Id, "clockwork cities", "supported", .95, "Test review", "test-review")])]);
+        var systems = LibraryShelves.DeviceSystems([
+            new("1", "Local GameCube game", "gc", true, "", false),
+            new("2", "Paired Wii game", "wii", false, "", false)]);
+        Assert.Equal("gamecube", Assert.Single(systems));
+        var page = catalog.BrowseMetadataPage("discovery", "", "", false, 0, 1, systems: systems);
+        Assert.Equal(1, page.Total);
+        Assert.Equal(deviceSystem.Id, Assert.Single(page.Games).Id);
+        Assert.Equal(deviceSystem.Id, Assert.Single(catalog.DiscoverFeed([], "clockwork", systems)[0].Cards).Game.Id);
+        var series = Assert.Single(catalog.SeriesShelves(systems: systems));
+        Assert.Equal("gamecube", Assert.Single(series.Systems));
+        Assert.Equal(deviceSystem.Id, Assert.Single(catalog.CollectionGames("series", series.Name, systems: systems)).Id);
+        var collection = Assert.Single(catalog.GeneratedCollections(systems: systems));
+        Assert.Equal(1, collection.Count);
+        Assert.Equal(deviceSystem.Id, Assert.Single(catalog.GeneratedCollectionGames(collection.Id, systems: systems)).Id);
+        Assert.Empty(catalog.SeriesShelves(systems: new HashSet<string>()));
+    }
 }

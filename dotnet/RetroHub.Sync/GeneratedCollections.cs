@@ -75,7 +75,8 @@ public sealed partial class Catalog
                 ORDER BY d.Id LIMIT $limit
                 """;
             c.Parameters.AddWithValue("$model",model+"|semantic-v1"); c.Parameters.AddWithValue("$limit",Math.Clamp(limit,1,12));
-            c.Parameters.AddWithValue("$supported",supportedOnly?1:0); c.Parameters.AddWithValue("$now",DateTimeOffset.UtcNow.ToString("O"));
+            c.Parameters.AddWithValue("$supported",supportedOnly?1:0);
+            c.Parameters.AddWithValue("$now",DateTimeOffset.UtcNow.ToString("O"));
             c.Parameters.AddWithValue("$retryModel",model);
             using var r = c.ExecuteReader(); var result = new List<CollectionSource>();
             while(r.Read()) result.Add(new(r.GetString(0),r.GetString(1),r.GetString(2)));
@@ -91,28 +92,30 @@ public sealed partial class Catalog
         }
     }
 
-    public IReadOnlyList<GeneratedCollection> GeneratedCollections(bool supportedOnly=false)
+    public IReadOnlyList<GeneratedCollection> GeneratedCollections(bool supportedOnly=false,IReadOnlySet<string>? systems=null)
     {
         lock (_gate)
         {
             EnsureGeneratedCollections(); using var c = _db.CreateCommand();
             RegisterSupportedCatalogPlatforms();
-            c.CommandText = "WITH RECURSIVE scope(RootId,MemberId) AS (SELECT Id,Id FROM GeneratedCollections UNION SELECT s.RootId,h.ChildId FROM scope s JOIN CollectionParents h ON h.ParentId=s.MemberId) SELECT c.Id,c.Name,c.Description,COUNT(DISTINCT m.GameId) FROM GeneratedCollections c JOIN scope s ON s.RootId=c.Id JOIN GeneratedCollectionMembers m ON m.CollectionId=s.MemberId JOIN DiscoveryGames d ON d.Id=m.GameId JOIN GameDescriptions g ON g.GameId=d.Id WHERE ($supported=0 OR retrohub_supported_platforms(d.Platforms)=1) GROUP BY c.Id ORDER BY COUNT(DISTINCT m.GameId) DESC,c.Name";
+            c.CommandText = "WITH RECURSIVE scope(RootId,MemberId) AS (SELECT Id,Id FROM GeneratedCollections UNION SELECT s.RootId,h.ChildId FROM scope s JOIN CollectionParents h ON h.ParentId=s.MemberId) SELECT c.Id,c.Name,c.Description,COUNT(DISTINCT m.GameId) FROM GeneratedCollections c JOIN scope s ON s.RootId=c.Id JOIN GeneratedCollectionMembers m ON m.CollectionId=s.MemberId JOIN DiscoveryGames d ON d.Id=m.GameId JOIN GameDescriptions g ON g.GameId=d.Id WHERE ($supported=0 OR retrohub_supported_platforms(d.Platforms)=1) AND retrohub_catalog_systems_match(d.Platforms,$systems)=1 GROUP BY c.Id ORDER BY COUNT(DISTINCT m.GameId) DESC,c.Name";
             c.Parameters.AddWithValue("$supported",supportedOnly?1:0);
+            c.Parameters.AddWithValue("$systems",BindCatalogSystems(systems));
             using var r = c.ExecuteReader(); var result = new List<GeneratedCollection>();
             while(r.Read()) result.Add(new(r.GetString(0),r.GetString(1),r.GetString(2),r.GetInt32(3)));
             return result;
         }
     }
 
-    public IReadOnlyList<CuratedGame> GeneratedCollectionGames(string id,bool supportedOnly=false)
+    public IReadOnlyList<CuratedGame> GeneratedCollectionGames(string id,bool supportedOnly=false,IReadOnlySet<string>? systems=null)
     {
         lock (_gate)
         {
             EnsureGeneratedCollections(); using var c = _db.CreateCommand();
             RegisterSupportedCatalogPlatforms();
-            c.CommandText = "WITH RECURSIVE selected(Id) AS (SELECT $id UNION SELECT h.ChildId FROM CollectionParents h JOIN selected s ON h.ParentId=s.Id) SELECT DISTINCT d.Id,d.Title,d.Platforms FROM selected s JOIN GeneratedCollectionMembers m ON m.CollectionId=s.Id JOIN DiscoveryGames d ON d.Id=m.GameId WHERE ($supported=0 OR retrohub_supported_platforms(d.Platforms)=1) ORDER BY d.Title";
+            c.CommandText = "WITH RECURSIVE selected(Id) AS (SELECT $id UNION SELECT h.ChildId FROM CollectionParents h JOIN selected s ON h.ParentId=s.Id) SELECT DISTINCT d.Id,d.Title,d.Platforms FROM selected s JOIN GeneratedCollectionMembers m ON m.CollectionId=s.Id JOIN DiscoveryGames d ON d.Id=m.GameId WHERE ($supported=0 OR retrohub_supported_platforms(d.Platforms)=1) AND retrohub_catalog_systems_match(d.Platforms,$systems)=1 ORDER BY d.Title";
             c.Parameters.AddWithValue("$supported",supportedOnly?1:0);
+            c.Parameters.AddWithValue("$systems",BindCatalogSystems(systems));
             c.Parameters.AddWithValue("$id",id); using var r=c.ExecuteReader(); var result=new List<CuratedGame>();
             while(r.Read()) result.Add(new(r.GetString(0),r.GetString(1),r.GetString(2)));
             return result;

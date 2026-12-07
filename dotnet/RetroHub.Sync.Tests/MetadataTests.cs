@@ -90,6 +90,49 @@ public sealed class MetadataTests
         Assert.Null(c.Insight(id));
     }
     [Fact]
+    public async Task Discover_library_deduplicates_before_paging_and_filters_all_copies()
+    {
+        await using var node = TestNode.Create();
+        var c = node.Node.Catalog;
+        string local = c.AddLocalGame("Example (USA)", "psp", new string('a', 64), 1);
+        c.UpsertPeer("peer", "peer.tailcat", 4321, "reached");
+        c.ApplyRemote(new ManifestDocument { DeviceId = "peer", Games = [new() { Id = "revision",
+            Title = "Example (Europe)", System = "psp", Sha256 = new string('b', 64), Size = 2 }] }, _ => false);
+        c.SaveInsight(new("revision", [new("Racing", "racing game")], "", "", "local-model", "hash", null, "", DateTimeOffset.UtcNow));
+
+        var page = c.BrowseMetadataPage("library", "", "Example", false, 0, 1);
+        Assert.Equal(1, page.Total);
+        Assert.Equal(local, Assert.Single(page.Games).Id);
+        Assert.Empty(c.BrowseMetadataPage("library", "", "Example", false, 1, 1).Games);
+        Assert.Equal(local, Assert.Single(c.BrowseMetadataPage("library", "Racing", "Europe", false, 0).Games).Id);
+        Assert.Single(c.BrowseMetadataPage("local", "", "Example", false, 0).Games);
+    }
+    [Fact]
+    public void Discover_feed_uses_recent_games_series_and_saved_tags_for_suggestions()
+    {
+        using var c = Catalog.Open(":memory:", "local", "Handheld");
+        c.ImportDiscovery([
+            new("wd_Q10", "Harbor Rally", "PSP", "Harbor Rally", "Harbor", "https://www.wikidata.org/wiki/Q10"),
+            new("wd_Q11", "Harbor Rally 2", "PSP", "Harbor Rally 2", "Harbor", "https://www.wikidata.org/wiki/Q11"),
+            new("wd_Q12", "City Circuit", "PSP", "City Circuit", "City Series", "https://www.wikidata.org/wiki/Q12"),
+            new("wd_Q13", "Grid Speedway", "PSP", "Grid Speedway", "Grid Series", "https://www.wikidata.org/wiki/Q13"),
+            new("wd_Q14", "City Rally", "PlayStation 5", "City Rally", "Harbor", "https://www.wikidata.org/wiki/Q14")
+        ], "http://www.wikidata.org/entity/Q14");
+        foreach (string id in new[] { "wd_Q10", "wd_Q11", "wd_Q12", "wd_Q13", "wd_Q14" })
+            c.SaveInsight(new(id, [new("Racing", "racing")], "", "", "local-model", "hash", null, "", DateTimeOffset.UtcNow));
+        var played = new LibraryEntry("local-game", "Harbor Rally", "psp", true, "", false);
+
+        var feed = c.DiscoverFeed([played], "");
+
+        Assert.Equal("For you", feed[0].Title);
+        Assert.Equal("wd_Q11", feed[0].Cards[0].Game.Id);
+        Assert.DoesNotContain(feed.SelectMany(row => row.Cards), card => card.Game.Id is "wd_Q10" or "wd_Q14");
+        Assert.Contains(feed, row => row.Cards.Any(card => card.Series == "Harbor"));
+        Assert.Contains(feed, row => row.Tag == "Racing");
+        Assert.Contains(c.DiscoverFeed([], "Find me some racing games")[0].Cards, card => card.Game.Id == "wd_Q12");
+        Assert.Empty(c.DiscoverFeed([], "Unrelatedword"));
+    }
+    [Fact]
     public async Task Completed_jobs_resume_without_repeating_and_untagged_can_be_requeued()
     {
         await using var node = TestNode.Create(); var c = node.Node.Catalog;

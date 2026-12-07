@@ -57,6 +57,23 @@ adb install -r dotnet/RetroHub.App/bin/Debug/net10.0-android/android-arm64/local
 Set `AndroidSdkDirectory` and `JavaSdkDirectory` when they are not detected
 automatically. `install -r` updates the app without clearing its data.
 
+## Optional Wii U core
+
+Build the pinned Cemu libretro target with `ENABLE_LIBRETRO=ON` and
+`ENABLE_VULKAN=ON` using its vcpkg dependencies. The Android build uses
+`arm64-v8a`, API level 28, and `c++_static`. Build `native/libretro` with the
+same platform toolchain. Its Vulkan headers come from the pinned Flycast
+checkout and its libretro headers come from SwanStation.
+
+Place `cemu_libretro.dll` and `retrohub_libretro.dll` in
+`dotnet/RetroHub.App/Platforms/Windows/libs/x64/libretro` for Windows x64.
+Place `libcemu_libretro.so` and `libretrohub_libretro.so` in
+`dotnet/RetroHub.App/Platforms/Android/libs/arm64-v8a` for Android ARM64.
+Point RetroHub's Wii U game folder at a local `.wua` or other supported dump.
+On Android, **Switch Wii U display** in the in-game options opens the GamePad
+screen for titles with touch controls. Tap the phone screen to use it and
+choose the same action to return to the TV picture.
+
 ## Mac Catalyst
 
 On a Mac, install Xcode, the matching MAUI workload, and native runtime libraries

@@ -97,4 +97,5 @@ public sealed class ManifestDocument
 [JsonSerializable(typeof(List<TagEvidence>))]
 [JsonSerializable(typeof(List<GameStateRecord>))]
 [JsonSerializable(typeof(List<ManifestSnapshot>))]
+[JsonSerializable(typeof(IReadOnlyDictionary<string, string>), TypeInfoPropertyName = "LibraryAliasMap")]
 internal partial class RetroJsonContext : JsonSerializerContext;

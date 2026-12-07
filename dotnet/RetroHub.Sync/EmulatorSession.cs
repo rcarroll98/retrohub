@@ -12,7 +12,7 @@ public sealed partial class EmulatorSession : IEmulatorControl, IStateEmulator, 
 {
     private IntPtr _handle;
     private readonly EmulatorEngine _engine;
-    private NativePs2? _ps2;
+    private NativeCoreRuntime? _separateCore;
 
     public string? LastError { get; private set; }
     public static void ConfigureNativeDirectory(string directory) => EmuLibrary.ConfigureNativeDirectory(directory);
@@ -24,7 +24,7 @@ public sealed partial class EmulatorSession : IEmulatorControl, IStateEmulator, 
         if (state.CoreBuild == build) return true;
         if (_engine == EmulatorEngine.Pcsx2 && OperatingSystem.IsWindows())
         {
-            var ps2Runtime = EmuLibrary.RuntimePath(NativePs2.RelativePath);
+            var ps2Runtime = EmuLibrary.RuntimePath(NativeCoreRuntime.RelativePath);
             return Ps2StateCompatibility.Allows(Path.Combine(Path.GetDirectoryName(ps2Runtime)!,
                 "pcsx2-state-compatibility.json"), build, state);
         }
@@ -35,7 +35,7 @@ public sealed partial class EmulatorSession : IEmulatorControl, IStateEmulator, 
             return approvals is not null && PspStateCompatibility.Allows(approvals, build, state);
         }
         if (!OperatingSystem.IsWindows()) return false;
-        var runtime = EmuLibrary.RuntimePath(NativePs2.PspRelativePath);
+        var runtime = EmuLibrary.RuntimePath(NativeCoreRuntime.PspRelativePath);
         return PspStateCompatibility.Allows(Path.Combine(Path.GetDirectoryName(runtime)!, "ppsspp-state-compatibility.json"), build, state);
     }
     public Task SaveStateAsync(string path) => StateFileAsync(path, false);
@@ -58,12 +58,14 @@ public sealed partial class EmulatorSession : IEmulatorControl, IStateEmulator, 
         try
         {
             if (OperatingSystem.IsWindows() && engine == EmulatorEngine.Pcsx2)
-                session._ps2 = NativePs2.Load();
+                session._separateCore = NativeCoreRuntime.Load();
             if (OperatingSystem.IsWindows() && engine == EmulatorEngine.Ppsspp)
-                session._ps2 = NativePs2.LoadPsp();
-            session._handle = session._ps2 is null ? EmuLibrary.Create((int)engine) : session._ps2.Create();
+                session._separateCore = NativeCoreRuntime.LoadPsp();
+            if (EmulatorChoice.UsesLibretro(engine))
+                session._separateCore = NativeCoreRuntime.LoadLibretro(engine);
+            session._handle = session._separateCore is null ? EmuLibrary.Create((int)engine) : session._separateCore.Create();
             if (session._handle == IntPtr.Zero)
-                session.LastError = (session._ps2?.ReadError() ?? EmuLibrary.ReadError()) ?? "The emulator session could not be created.";
+                session.LastError = (session._separateCore?.ReadError() ?? EmuLibrary.ReadError()) ?? "The emulator session could not be created.";
         }
         catch (DllNotFoundException)
         {
@@ -93,9 +95,9 @@ public sealed partial class EmulatorSession : IEmulatorControl, IStateEmulator, 
         {
             if (OperatingSystem.IsWindows() && _engine == EmulatorEngine.Dolphin)
                 DolphinAudio.EnsureWindowsOutput(saveDirectory);
-            var started = _ps2 is null ? EmuLibrary.Start(_handle, gamePath, surface, biosDirectory, saveDirectory, HostId())
-                : _ps2.Start(_handle, gamePath, surface, biosDirectory, saveDirectory);
-            LastError = started ? null : _ps2 is null ? EmuLibrary.ReadError() : _ps2.ReadError();
+            var started = _separateCore is null ? EmuLibrary.Start(_handle, gamePath, surface, biosDirectory, saveDirectory, HostId())
+                : _separateCore.Start(_handle, gamePath, surface, biosDirectory, saveDirectory);
+            LastError = started ? null : _separateCore is null ? EmuLibrary.ReadError() : _separateCore.ReadError();
             return started;
         }
         catch (DllNotFoundException)
@@ -109,8 +111,8 @@ public sealed partial class EmulatorSession : IEmulatorControl, IStateEmulator, 
     {
         if (_handle != IntPtr.Zero)
         {
-            if (_ps2 is null) EmuLibrary.Resize(_handle, width, height);
-            else _ps2.Resize(_handle, width, height);
+            if (_separateCore is null) EmuLibrary.Resize(_handle, width, height);
+            else _separateCore.Resize(_handle, width, height, surface);
             if (OperatingSystem.IsAndroid() && _engine == EmulatorEngine.Dolphin)
                 EmuLibrary.ResizeDolphinSurface(surface);
             if (OperatingSystem.IsAndroid() && _engine == EmulatorEngine.Xbox)
@@ -119,6 +121,15 @@ public sealed partial class EmulatorSession : IEmulatorControl, IStateEmulator, 
     }
 
     public static void SetPspHostActive(bool active) => EmuLibrary.SetPspHostActive(active);
+
+    public static void PresentLibretroPad(EmulatorEngine engine, XboxPadSource source) => NativeCoreRuntime.PresentLibretroPad(engine, source);
+
+    public bool SwitchWiiUGamePadScreen() => _handle != 0 && _separateCore?.SwitchGamePadScreen(_handle) == true;
+
+    public void PresentWiiUGamePadTouch(short x, short y, bool pressed)
+    {
+        if (_handle != 0) _separateCore?.GamePadTouch(_handle, x, y, pressed);
+    }
 
     public static IntPtr PlaceHostView(IntPtr surface)
     {
@@ -142,8 +153,8 @@ public sealed partial class EmulatorSession : IEmulatorControl, IStateEmulator, 
     {
         if (_handle != IntPtr.Zero)
         {
-            if (_ps2 is null) EmuLibrary.Pause(_handle);
-            else _ps2.Pause(_handle);
+            if (_separateCore is null) EmuLibrary.Pause(_handle);
+            else _separateCore.Pause(_handle);
         }
     }
 
@@ -151,8 +162,8 @@ public sealed partial class EmulatorSession : IEmulatorControl, IStateEmulator, 
     {
         if (_handle != IntPtr.Zero)
         {
-            if (_ps2 is null) EmuLibrary.Resume(_handle);
-            else _ps2.Resume(_handle);
+            if (_separateCore is null) EmuLibrary.Resume(_handle);
+            else _separateCore.Resume(_handle);
         }
     }
 
@@ -160,8 +171,8 @@ public sealed partial class EmulatorSession : IEmulatorControl, IStateEmulator, 
     {
         if (_handle != IntPtr.Zero)
         {
-            if (_ps2 is null) EmuLibrary.Stop(_handle);
-            else _ps2.Stop(_handle);
+            if (_separateCore is null) EmuLibrary.Stop(_handle);
+            else _separateCore.Stop(_handle);
         }
     }
 
@@ -170,8 +181,8 @@ public sealed partial class EmulatorSession : IEmulatorControl, IStateEmulator, 
         var handle = Interlocked.Exchange(ref _handle, IntPtr.Zero);
         if (handle != IntPtr.Zero)
         {
-            if (_ps2 is null) EmuLibrary.Destroy(handle);
-            else _ps2.Destroy(handle);
+            if (_separateCore is null) EmuLibrary.Destroy(handle);
+            else _separateCore.Destroy(handle);
         }
     }
 
@@ -204,7 +215,7 @@ internal static partial class EmuLibrary
     internal static void RegisterLoadedRuntime(string path)
     {
         // The PS2 runtime is nested; preserve the app's root for other cores.
-        if (Path.GetFileName(path) == NativePs2.PspRelativePath)
+        if (Path.GetFileName(path) == NativeCoreRuntime.PspRelativePath)
             _libraryDirectory = Path.GetDirectoryName(path);
         IsLoaded = true;
     }
@@ -251,7 +262,7 @@ internal static partial class EmuLibrary
         if (_ps2Pad is null)
         {
             var module = NativeLibrary.Load(OperatingSystem.IsWindows()
-                ? RuntimePath(NativePs2.RelativePath) : Path.Combine(_libraryDirectory!, "libretrohub_emu.so"));
+                ? RuntimePath(NativeCoreRuntime.RelativePath) : Path.Combine(_libraryDirectory!, "libretrohub_emu.so"));
             _ps2Pad = Marshal.GetDelegateForFunctionPointer<Ps2PadSet>(NativeLibrary.GetExport(module, "rh_ps2_pad_set"));
         }
         _ps2Pad(values, values.Length);
@@ -279,7 +290,7 @@ internal static partial class EmuLibrary
             var name = dolphin ? (OperatingSystem.IsWindows() ? "dolphin_runtime.dll"
                 : OperatingSystem.IsAndroid() ? "libdolphin_runtime.so" : "libdolphin_runtime.dylib")
                 : engine == EmulatorEngine.Ppsspp && OperatingSystem.IsAndroid() ? "libppsspp_runtime.so" : LibraryNames()[0];
-            var path = ps2 ? RuntimePath(NativePs2.RelativePath) : windowsPsp ? RuntimePath(NativePs2.PspRelativePath) : Path.Combine(_libraryDirectory!, name);
+            var path = ps2 ? RuntimePath(NativeCoreRuntime.RelativePath) : windowsPsp ? RuntimePath(NativeCoreRuntime.PspRelativePath) : Path.Combine(_libraryDirectory!, name);
             var symbol = dolphin ? "rh_dolphin_state" : engine == EmulatorEngine.Ppsspp ? "rh_ppsspp_state" : "rh_ps2_state";
             var handle = NativeLibrary.Load(path);
             if (!NativeLibrary.TryGetExport(handle, symbol, out var address))
@@ -508,7 +519,7 @@ internal static partial class EmuLibrary
             if (!OperatingSystem.IsWindows()&&_libraryDirectory is null) return;
             if (_pspPad is null)
             {
-                var path=OperatingSystem.IsWindows()?RuntimePath(NativePs2.PspRelativePath)
+                var path=OperatingSystem.IsWindows()?RuntimePath(NativeCoreRuntime.PspRelativePath)
                     :Path.Combine(_libraryDirectory!,"libppsspp_runtime.so");
                 var module = NativeLibrary.Load(path);
                 _pspPad = Marshal.GetDelegateForFunctionPointer<PspPadSet>(NativeLibrary.GetExport(module, "rh_ppsspp_pad_set"));

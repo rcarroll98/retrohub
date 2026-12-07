@@ -1,0 +1,11 @@
+diff --git a/src/xenia/kernel/xam/xcontent/xcontent_package_directory.cc b/src/xenia/kernel/xam/xcontent/xcontent_package_directory.cc
+--- a/src/xenia/kernel/xam/xcontent/xcontent_package_directory.cc
++++ b/src/xenia/kernel/xam/xcontent/xcontent_package_directory.cc
+@@ -177,6 +177,7 @@
+   header_.content_metadata.metadata_version = 2;  // ?
+   header_.content_metadata.volume_type = XContentVolumeType::kStfs;
+ 
++  header_.content_metadata.profile_id = data.xuid;
+   header_.content_metadata.execution_info.title_id = data.title_id;
+   header_.content_metadata.set_display_name(XLanguage::kEnglish,
+                                             data.display_name());

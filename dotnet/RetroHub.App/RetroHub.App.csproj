@@ -33,7 +33,7 @@
 
   <ItemGroup>
     <MauiAsset Include="../../dist/RetroHub-Wikipedia-Games.db" LogicalName="wikipedia-games.db" Condition="$([MSBuild]::IsOSPlatform('windows')) and Exists('../../dist/RetroHub-Wikipedia-Games.db')" />
-    <MauiIcon Include="Resources\AppIcon\appicon.svg" Color="#161616" />
+    <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#171C2D" />
     <MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#161616" BaseSize="128,128" />
     <MauiImage Include="Resources\Images\console_*.svg" />
     <MauiImage Include="Resources\Images\console_*_glow.png" Resize="false" />
@@ -60,6 +60,9 @@
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows'">
     <Content Include="Platforms\Windows\libs\x64\retrohub_tailcat.dll" Link="retrohub_tailcat.dll" CopyToOutputDirectory="PreserveNewest"
       Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\retrohub_tailcat.dll')" />
+    <Content Include="Platforms\Windows\libs\x64\xbox360\*" Link="xbox360\%(Filename)%(Extension)"
+      CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"
+      Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true'" />
   </ItemGroup>
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'maccatalyst' and Exists('..\..\native\build\tailcat\libretrohub_tailcat.dylib')">
     <NativeReference Include="..\..\native\build\tailcat\libretrohub_tailcat.dylib"><Kind>Dynamic</Kind><LinkToExecutable>false</LinkToExecutable></NativeReference>
@@ -74,8 +77,37 @@
     <AndroidAsset Include="..\..\retro\third_party\hakux\COPYING" Link="third-party-notices\hakuX\COPYING" />
     <AndroidAsset Include="..\..\retro\third_party\hakux\external\fex\LICENSE" Link="third-party-notices\FEX\LICENSE" />
     <AndroidAsset Include="..\..\retro\third_party\hakux\external\fex\FEXCore\LICENSE" Link="third-party-notices\FEXCore\LICENSE" />
+    <AndroidAsset Include="..\..\retro\third_party\swanstation\LICENSE" Link="third-party-notices\SwanStation\LICENSE" Condition="Exists('Platforms/Android/libs/arm64-v8a/libswanstation_libretro.so') and Exists('../../retro/third_party/swanstation/LICENSE')" />
+    <AndroidAsset Include="..\..\retro\third_party\flycast\LICENSE" Link="third-party-notices\Flycast\LICENSE" Condition="Exists('Platforms/Android/libs/arm64-v8a/libflycast_libretro.so') and Exists('../../retro/third_party/flycast/LICENSE')" />
+    <AndroidAsset Include="..\..\retro\third_party\cemu-libretro\LICENSE.txt" Link="third-party-notices\Cemu\LICENSE.txt" Condition="Exists('Platforms/Android/libs/arm64-v8a/libcemu_libretro.so') and Exists('../../retro/third_party/cemu-libretro/LICENSE.txt')" />
     <AndroidAsset Include="..\..\retro\third_party\armsx2\bin\resources\**\*" Link="native-resources\ps2\%(RecursiveDir)%(Filename)%(Extension)" />
     <AndroidAsset Include="..\..\retro\third_party\dolphin\Data\Sys\**\*" Link="native-resources\dolphin\%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows' and '$(RuntimeIdentifier)' != 'win-arm64'">
+    <Content Include="Platforms\Windows\libs\x64\libretro\*.dll" Link="libretro\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\retro\third_party\swanstation\LICENSE" Link="third-party-notices\SwanStation\LICENSE" CopyToOutputDirectory="PreserveNewest" Condition="Exists('Platforms/Windows/libs/x64/libretro/swanstation_libretro.dll') and Exists('../../retro/third_party/swanstation/LICENSE')" />
+    <Content Include="..\..\retro\third_party\flycast\LICENSE" Link="third-party-notices\Flycast\LICENSE" CopyToOutputDirectory="PreserveNewest" Condition="Exists('Platforms/Windows/libs/x64/libretro/flycast_libretro.dll') and Exists('../../retro/third_party/flycast/LICENSE')" />
+    <Content Include="..\..\retro\third_party\cemu-libretro\LICENSE.txt" Link="third-party-notices\Cemu\LICENSE.txt" CopyToOutputDirectory="PreserveNewest" Condition="Exists('Platforms/Windows/libs/x64/libretro/cemu_libretro.dll') and Exists('../../retro/third_party/cemu-libretro/LICENSE.txt')" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'
+      and Exists('Platforms/Android/libs/xendroid-core.jar') and Exists('Platforms/Android/libs/arm64-v8a/libe.so')">
+    <RetroHubXendroid>true</RetroHubXendroid>
+    <DefineConstants>$(DefineConstants);RETROHUB_XENDROID</DefineConstants>
+    <JavacSourceVersion>17</JavacSourceVersion>
+    <JavacTargetVersion>17</JavacTargetVersion>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(RetroHubXendroid)' == 'true'">
+    <AndroidLibrary Include="Platforms/Android/libs/xendroid-core.jar" Bind="false" />
+    <AndroidJavaSource Include="Platforms/Android/Xbox360PlayerActivity.java" Bind="false" />
+    <ProguardConfiguration Include="Platforms/Android/libs/xendroid-keep.pro" />
+    <AndroidAsset Include="Platforms/Android/libs/xendroid-LICENSE.txt" Link="third-party-notices/Xendroid/LICENSE.txt" />
+    <AndroidAsset Include="Platforms/Android/libs/xenia-LICENSE.txt" Link="third-party-notices/Xenia/LICENSE.txt" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(RetroHubXendroid)' == 'true' and '$(RetroHubTurnipV32Directory)' != ''">
+    <AndroidAsset Include="$(RetroHubTurnipV32Directory)/libvulkan_freedreno.so" Link="xbox360/drivers/turnip-v32/libvulkan_freedreno.so" />
+    <AndroidAsset Include="$(RetroHubTurnipV32Directory)/meta.json" Link="third-party-notices/TurnipV32/meta.json" />
+    <AndroidAsset Include="$(RetroHubTurnipV32Directory)/LICENSE.rst" Link="third-party-notices/TurnipV32/LICENSE.rst" />
   </ItemGroup>
 
   <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows' and Exists('Platforms\Windows\libs\x64\retrohub_emu.dll')">
@@ -86,8 +118,6 @@
     <Content Include="Platforms\Windows\libs\x64\libwinpthread-1.dll" Link="libwinpthread-1.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libwinpthread-1.dll')" />
     <Content Include="Platforms\Windows\libs\x64\dolphin_runtime.dll" Link="dolphin_runtime.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\dolphin_runtime.dll')" />
     <Content Include="Platforms\Windows\libs\x64\xemu_runtime.dll" Link="xemu_runtime.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\xemu_runtime.dll')" />
-    <!-- retrohub_emu.dll's import table still names this file xemu_runtime.built.dll. -->
-    <Content Include="Platforms\Windows\libs\x64\xemu_runtime.dll" Link="xemu_runtime.built.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\xemu_runtime.dll')" />
     <Content Include="Platforms\Windows\libs\x64\SDL3.dll" Link="SDL3.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\SDL3.dll')" />
     <Content Include="Platforms\Windows\libs\x64\libbrotlicommon.dll" Link="libbrotlicommon.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libbrotlicommon.dll')" />
     <Content Include="Platforms\Windows\libs\x64\libbrotlidec.dll" Link="libbrotlidec.dll" CopyToOutputDirectory="PreserveNewest" Condition="$(RuntimeIdentifier.Contains('arm64')) != 'true' and Exists('Platforms\Windows\libs\x64\libbrotlidec.dll')" />

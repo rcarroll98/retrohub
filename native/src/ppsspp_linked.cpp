@@ -984,10 +984,12 @@ bool Boot(std::string* error)
     // Hosted defaults; supported per-device/game options are applied below.
     g_Config.bEnableSound = true;
     g_Config.iGameVolume = 100;
-    // A hosted CAMetalLayer does not recycle drawables while a background
-    // thread blocks in nextDrawable. Present on this thread, one frame at a time.
+#if !defined(__ANDROID__)
+    // The hosted CAMetalLayer needs single-threaded presentation. Android
+    // Vulkan can use PPSSPP's default render thread and two frames in flight.
     g_Config.bRenderMultiThreading = false;
     g_Config.iInflightFrames = 1;
+#endif
     g_Config.bMemStickInserted = true;
     g_Config.bSoftwareRendering = false;
 #if defined(__APPLE__)

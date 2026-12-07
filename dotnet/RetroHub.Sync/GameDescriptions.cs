@@ -42,6 +42,9 @@ public sealed class WikipediaDescriptions(HttpClient http, IMetadataRequestGate?
     }
     public static string Platform(string system) => system.ToLowerInvariant() switch
     {
+        "ps1" or "psx" => "PlayStation",
+        "dreamcast" => "Dreamcast",
+        "wiiu" or "wii u" => "Wii U",
         "ps2" or "iso" or "chd" => "PlayStation 2", "psp" or "pbp" or "cso" => "PlayStation Portable",
         "gc" or "gamecube" or "gcm" => "GameCube", "wii" => "Wii", "gba" => "Game Boy Advance", "xbox" or "xiso" => "Xbox", _ => system
     };

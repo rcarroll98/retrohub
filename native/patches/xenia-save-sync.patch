@@ -1,0 +1,71 @@
+diff --git a/src/xenia/emulator.cc b/src/xenia/emulator.cc
+--- a/src/xenia/emulator.cc
++++ b/src/xenia/emulator.cc
+@@ -8,6 +8,9 @@
+  */
+ 
++#include <chrono>
++#include <fstream>
+ #include <ranges>
++#include <thread>
+ 
+ #include "xenia/emulator.h"
+ 
+@@ -44,6 +47,8 @@
+ #include "xenia/kernel/title_id_utils.h"
+ #include "xenia/kernel/user_module.h"
+ #include "xenia/kernel/xam/achievement_manager.h"
++#include "xenia/kernel/xam/profile_manager.h"
++#include "xenia/kernel/xam/xam_state.h"
+ #include "xenia/kernel/xam/xam_module.h"
+ #include "xenia/kernel/xam/xdbf/spa_info.h"
+ #include "xenia/kernel/xbdm/xbdm_module.h"
+@@ -93,6 +98,12 @@
+ 
+ DECLARE_int32(console_type);
+ 
++#if XE_PLATFORM_WIN32
++DEFINE_transient_string(retrohub_save_exchange, "",
++                        "RetroHub save synchronization directory",
++                        "General");
++#endif
++
+ namespace xe {
+ using namespace xe::literals;
+ 
+@@ -2008,6 +2019,35 @@
+         [this]() { on_shader_storage_initialization(false); });
+   }
+ 
++#if XE_PLATFORM_WIN32
++  if (!cvars::retrohub_save_exchange.empty()) {
++    auto exchange = xe::to_path(cvars::retrohub_save_exchange);
++    auto* profile =
++        kernel_state_->xam_state()->profile_manager()->GetProfile(uint8_t{0});
++    {
++      std::ofstream identity(exchange / "identity", std::ios::binary);
++      identity << fmt::format("{:08X}\n{:016X}\n", title_id_.value(),
++                              profile ? profile->xuid() : uint64_t{0});
++      identity << xe::path_to_utf8(content_root_) << '\n';
++      if (!identity) {
++        return X_STATUS_UNSUCCESSFUL;
++      }
++    }
++    std::ofstream(exchange / "ready").close();
++    // No guest thread has opened a title save yet.
++    const auto deadline =
++        std::chrono::steady_clock::now() + std::chrono::seconds(40);
++    std::error_code error;
++    while (!std::filesystem::exists(exchange / "continue", error)) {
++      if (error || std::chrono::steady_clock::now() >= deadline) {
++        XELOGE("RetroHub save preparation timed out");
++        return X_STATUS_UNSUCCESSFUL;
++      }
++      std::this_thread::sleep_for(std::chrono::milliseconds(25));
++    }
++  }
++#endif
++
+   auto main_thread = kernel_state_->LaunchModule(module);
+   if (!main_thread) {
+     return X_STATUS_UNSUCCESSFUL;

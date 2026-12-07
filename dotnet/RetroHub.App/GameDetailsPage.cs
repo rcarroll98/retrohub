@@ -99,7 +99,7 @@ public sealed class GameDetailsPage : ContentPage, ISpatialFocus
     bool _openingGame,_checkingDevices;
     Microsoft.Maui.Dispatching.IDispatcherTimer? _deviceTimer;
 
-	public GameDetailsPage(AppState state, LibraryEntry game)
+	public GameDetailsPage(AppState state, LibraryEntry game, IReadOnlyList<LibraryGameVersion>? versions = null)
 	{
 		_state = state;
 		_game = game;
@@ -148,7 +148,8 @@ public sealed class GameDetailsPage : ContentPage, ISpatialFocus
 				FileStore? files = _state.Files;
 				if (files != null)
 				{
-					IReadOnlyList<ManifestSnapshot> source = catalog2.Snapshots(_game.Id);
+					bool xbox360 = ConsoleFolders.SystemFromName(_game.SystemName) == "xbox360";
+					IReadOnlyList<ManifestSnapshot> source = xbox360 ? catalog2.UnifiedSnapshots(_game.Id) : catalog2.Snapshots(_game.Id);
 					HashSet<string> parents = source.SelectMany((ManifestSnapshot s) => s.ParentIds).ToHashSet();
 					ManifestSnapshot[] choices = source.Where((ManifestSnapshot s) => !parents.Contains(s.Id)).ToArray();
 					string[] labels = choices.Select((ManifestSnapshot s) => $"{DateTimeOffset.Parse(s.CreatedAt).ToLocalTime():g} · {((s.AuthorDeviceId == catalog2.DeviceId) ? "this device" : "paired device")} · {s.Id.Substring(0, Math.Min(s.Id.Length, 6))}").ToArray();
@@ -161,7 +162,7 @@ public sealed class GameDetailsPage : ContentPage, ISpatialFocus
 							{
 								throw new IOException("Sync this save's files before choosing it.");
 							}
-							catalog2.ResolveSaveConflict(_game.Id, choices[num].Id);
+							catalog2.ResolveSaveConflict(_game.Id, choices[num].Id, includeMatchingGames: xbox360);
 							await _state.SyncAllAsync();
 							Refresh();
 						}
@@ -220,7 +221,10 @@ public sealed class GameDetailsPage : ContentPage, ISpatialFocus
 			verticalStackLayout.Add(WikipediaCoverService.Attribution(catalog, game.Id));
 		}
 
-		verticalStackLayout.Add(Text(flag ? "Xbox restores synced in-game saves before launch. Choose Continue/Load inside the game's own menu." : "Play resumes your newest compatible save state available on this device, including synced states.", "GameAutoResumeHelp"));
+		bool xbox360 = ConsoleFolders.SystemFromName(game.SystemName) == "xbox360";
+		verticalStackLayout.Add(Text(flag ? "Xbox restores synced in-game saves before launch. Choose Continue/Load inside the game's own menu."
+            : xbox360 ? "Play prepares your latest in-game save. Choose Continue or Load inside the game."
+            : "Play resumes your newest compatible save state available on this device, including synced states.", "GameAutoResumeHelp"));
 		verticalStackLayout.Add(LibraryPresentation.Heading("Saved progress"));
 		verticalStackLayout.Add(_save);
 		FlexLayout flexLayout2 = new FlexLayout
@@ -263,6 +267,24 @@ public sealed class GameDetailsPage : ContentPage, ISpatialFocus
 				(IView)button2
 			}
 		}));
+        if (versions is { Count: > 1 })
+        {
+            var choices = new VerticalStackLayout { Spacing = 8 };
+            foreach (var version in versions)
+            {
+                var other = version.Game;
+                if (other.Id == game.Id)
+                {
+                    choices.Add(Text("Current version · " + version.FileTitle, "CurrentGameVersion"));
+                    continue;
+                }
+                var select = Chrome.Plain(new Button { Text = version.FileTitle + (other.Local ? " · Installed" : ""),
+                    AutomationId = "GameVersion-" + other.Id });
+                select.Clicked += async (_, _) => await Navigation.PushAsync(new GameDetailsPage(state, other));
+                choices.Add(select);
+            }
+            verticalStackLayout.Add(LibraryPresentation.Disclosure("Game versions", choices));
+        }
 		Content = new ScrollView
 		{
 			Content = new VerticalStackLayout
@@ -390,7 +412,9 @@ public sealed class GameDetailsPage : ContentPage, ISpatialFocus
                 return (Game:game,About:catalog.SpoilerFreeAbout(game,catalog.Description(game.Id)),Metadata:catalog.Insight(game.Id),
                     Activity:catalog.UnifiedActivity(game.Id),States:catalog.UnifiedStates(game.Id),
                     Snapshot:catalog.UnifiedSnapshots(game.Id).FirstOrDefault(),
-                    Sync:_state.SaveSyncText(game.Id),Conflict:catalog.Conflicts(game.Id).Count>0,Devices:catalog.GameDevicesText(game.Id),Storage:GameInstallStorage.Read(_state,game.Id),DownloadKey:catalog.GameFileHash(game.Id));
+                    Sync:_state.SaveSyncText(game.Id),Conflict:catalog.Conflicts(game.Id,
+                        includeMatchingGames: ConsoleFolders.SystemFromName(game.SystemName) == "xbox360").Count>0,
+                    Devices:catalog.GameDevicesText(game.Id),Storage:GameInstallStorage.Read(_state,game.Id),DownloadKey:catalog.GameFileHash(game.Id));
             });
             if(!_visible)return;
             _game=data.Game;_downloadKey=data.DownloadKey;_description.Text=data.About;
@@ -406,11 +430,13 @@ public sealed class GameDetailsPage : ContentPage, ISpatialFocus
             _time.Text=$"{activity.Played.TotalHours:0.0} hours · {(long)activity.Played.TotalMinutes} minutes";
             _last.Text=activity.LastPlayed is {} last?last.ToLocalTime().ToString("g"):"Not played yet";
             var states=data.States;var latest=states.FirstOrDefault();var snapshot=data.Snapshot;
+            bool xbox360 = ConsoleFolders.SystemFromName(_game.SystemName) == "xbox360";
             _save.Text=latest is null?"Latest state · no save state yet":$"Latest state · {latest.CreatedAt.ToLocalTime():f}";
-            if(snapshot is not null&&DateTimeOffset.TryParse(snapshot.CreatedAt,out var at))_save.Text+=$"\nIn-game save snapshot · {at.ToLocalTime():f}";
+            if(snapshot is not null&&DateTimeOffset.TryParse(snapshot.CreatedAt,out var at))
+                _save.Text+=$"\n{(xbox360 ? "Latest in-game save" : "In-game save snapshot")} · {at.ToLocalTime():f}";
             _sync.Text=data.Sync;
             bool xbox=_game.SystemName.Equals("xbox",StringComparison.OrdinalIgnoreCase)||_game.SystemName.Equals("xiso",StringComparison.OrdinalIgnoreCase);
-            _chooseSave.IsVisible=xbox&&data.Conflict;
+            _chooseSave.IsVisible=(xbox||xbox360)&&data.Conflict;
             _history.Text=states.Count==0?"Use Menu + Select during play, or Options → Save state.":
                 string.Join("\n",states.Take(8).Select(s=>$"{s.CreatedAt.ToLocalTime():g} · {s.Size/1048576d:0.0} MB · {(s.AuthorDeviceId==catalog.DeviceId?"this device":"paired device")}"));
             if(xbox)
@@ -418,6 +444,8 @@ public sealed class GameDetailsPage : ContentPage, ISpatialFocus
                 _save.Text=snapshot is not null&&DateTimeOffset.TryParse(snapshot.CreatedAt,out var saved)?$"In-game save snapshot · {saved.ToLocalTime():f}":"In-game save · no snapshot yet";
                 _history.Text="Xbox: save through the game's own Save menu, then Exit game. Normal saves sync between hakuX and xemu; their save states are incompatible.";
             }
+            else if (xbox360 && OperatingSystem.IsWindows() && states.Count == 0)
+                _history.Text = "Save inside the game, then exit to sync your progress.";
         }
         catch(Exception ex){if(_visible)_sync.Text="Status unavailable: "+ex.Message;}
         finally{_refreshing=false;if(_refreshAgain&&_visible){_refreshAgain=false;Refresh();}}

@@ -1,0 +1,76 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 0656012..d6be8a3 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -119,8 +119,8 @@ if(ENABLE_LIBRETRO)
+ 	set_property(TARGET cemu_libretro PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+ 
+ 	set_target_properties(cemu_libretro PROPERTIES
+-		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../bin/$<1:>"
+-		LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../bin/$<1:>"
++		RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<1:>"
++		LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<1:>"
+ 		OUTPUT_NAME "cemu_libretro"
+ 		PREFIX ""
+ 	)
+@@ -160,6 +160,9 @@ if(ENABLE_LIBRETRO)
+ 		# ws2_32: util/Socket's WSAPoll and WSAIoctl; its #pragma comment(lib)
+ 		# is MSVC's, the MinGW build would not link it
+ 		target_link_libraries(cemu_libretro PRIVATE opengl32 ws2_32)
++		if(MINGW)
++			target_link_options(cemu_libretro PRIVATE -static -static-libgcc -static-libstdc++)
++		endif()
+ 		# imgui pulls fontawesome out of the resource archive, so none of it may
+ 		# be dropped. link.exe and the MinGW ld spell that differently.
+ 		if(MSVC)
+diff --git a/src/Cafe/CMakeLists.txt b/src/Cafe/CMakeLists.txt
+index fad2a73..6981e5a 100644
+--- a/src/Cafe/CMakeLists.txt
++++ b/src/Cafe/CMakeLists.txt
+@@ -682,9 +682,10 @@ if (ENABLE_LIBUSB)
+ 	  # MXE/MinGW buildbot job) sets WIN32 too, and there this points at a .exe that
+ 	  # both cannot be run and is never installed - the tools come from the host
+ 	  # triplet.
+-	  if(CMAKE_HOST_WIN32)
+-	    set(PKG_CONFIG_EXECUTABLE "${VCPKG_INSTALLED_DIR}/x64-windows/tools/pkgconf/pkgconf.exe")
+-	  elseif(MINGW)
++	  set(vcpkg_host_pkgconf "${VCPKG_INSTALLED_DIR}/${VCPKG_HOST_TRIPLET}/tools/pkgconf/pkgconf.exe")
++	  if(CMAKE_HOST_WIN32 AND EXISTS "${vcpkg_host_pkgconf}")
++	    set(PKG_CONFIG_EXECUTABLE "${vcpkg_host_pkgconf}")
++	  elseif(CMAKE_HOST_WIN32 OR MINGW)
+ 	    # MXE's x86_64-w64-mingw32.static-pkg-config - which its toolchain file
+ 	    # hands to FindPkgConfig - is a wrapper that wipes PKG_CONFIG_PATH and pins
+ 	    # PKG_CONFIG_LIBDIR to MXE's own tree, so vcpkg's libusb-1.0.pc is invisible
+@@ -701,7 +702,11 @@ if (ENABLE_LIBUSB)
+ 	    set(PKG_CONFIG_EXECUTABLE "${HOST_PKG_CONFIG_EXECUTABLE}")
+ 	    set(vcpkg_pkgconfig_dir "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}")
+ 	    set(saved_pkg_config_libdir "$ENV{PKG_CONFIG_LIBDIR}")
+-	    set(ENV{PKG_CONFIG_LIBDIR} "${vcpkg_pkgconfig_dir}/lib/pkgconfig:${vcpkg_pkgconfig_dir}/share/pkgconfig")
++	    if(CMAKE_HOST_WIN32)
++	      set(ENV{PKG_CONFIG_LIBDIR} "${vcpkg_pkgconfig_dir}/lib/pkgconfig;${vcpkg_pkgconfig_dir}/share/pkgconfig")
++	    else()
++	      set(ENV{PKG_CONFIG_LIBDIR} "${vcpkg_pkgconfig_dir}/lib/pkgconfig:${vcpkg_pkgconfig_dir}/share/pkgconfig")
++	    endif()
+ 	    # The mingw triplets used here are static ones, so the dependencies listed
+ 	    # in Libs.private have to be on the link line as well.
+ 	    if(VCPKG_TARGET_TRIPLET MATCHES "static")
+diff --git a/src/libretro/CemuLibretro.cpp b/src/libretro/CemuLibretro.cpp
+index 4e6853a..4148115 100644
+--- a/src/libretro/CemuLibretro.cpp
++++ b/src/libretro/CemuLibretro.cpp
+@@ -2174,10 +2174,12 @@ static void libretro_init_paths()
+ 		return named;
+ 	};
+ 
+-	fs::path sysPath = in_named_dir(_utf8ToPath(system_dir));
+-	fs::path savePath = in_named_dir(_utf8ToPath(save_dir));
+-
+ 	std::error_code ec;
++	const fs::path suppliedSystemPath = _utf8ToPath(system_dir);
++	// Android's folder importer gives the selected directory a generated name.
++	const fs::path sysPath = fs::is_regular_file(suppliedSystemPath / "keys.txt", ec)
++		? suppliedSystemPath : in_named_dir(suppliedSystemPath);
++	const fs::path savePath = in_named_dir(_utf8ToPath(save_dir));
+ 	fs::create_directories(sysPath, ec);
+ 	fs::create_directories(savePath, ec);
+ 	// mlc01 is where every save goes, and by libretro convention writable

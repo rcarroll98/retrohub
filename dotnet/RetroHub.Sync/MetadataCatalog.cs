@@ -133,41 +133,58 @@ public sealed partial class Catalog
             using var r = c.ExecuteReader(); return r.Read() ? new(id, JsonSerializer.Deserialize(r.GetString(0), RetroJsonContext.Default.ListTagEvidence) ?? [], r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetInt64(5), r.GetString(6), DateTimeOffset.Parse(r.GetString(7))) : null;
         }
     }
-    public (IReadOnlyList<MetadataCard> Games, long Total) BrowseMetadataPage(string scope, string tag, string search, bool popular, int page, int size = 24, bool supportedOnly = false)
+    public (IReadOnlyList<MetadataCard> Games, long Total) BrowseMetadataPage(string scope, string tag, string search, bool popular, int page, int size = 24, bool supportedOnly = false,
+        IReadOnlyDictionary<string, string>? libraryAliases = null, IReadOnlySet<string>? systems = null)
     {
         size = Math.Clamp(size, 1, 48); page = Math.Max(0, page);
         lock (_gate)
         {
-            EnsureMetadata(); EnsureDescriptions();
+            EnsureMetadata(); EnsureDescriptions(); EnsureDisplayNames();
             RegisterSupportedCatalogPlatforms();
+            string aliases = scope == "discovery" ? "{}" :
+                JsonSerializer.Serialize(libraryAliases ?? BrowseLibrary([]).Aliases, RetroJsonContext.Default.LibraryAliasMap);
             string source = """
-                WITH cards AS (
-                  SELECT Id,Title,SystemName AS System,Local,0 AS Discovery,'' AS KnownSeries,'' AS KnownSeriesSource FROM Games
-                  WHERE $scope<>'discovery' AND ($scope<>'local' OR Local=1)
+                WITH aliases AS (SELECT key AS Id, value AS CardId FROM json_each($aliases) WHERE key IS NOT NULL),
+                cards AS (
+                  SELECT p.Id, COALESCE(n.DisplayTitle,p.Title) AS Title, p.SystemName AS System, p.Local,
+                    0 AS Discovery, '' AS KnownSeries, '' AS KnownSeriesSource, g.Id AS MetadataId, g.Title AS OriginalTitle
+                  FROM Games g LEFT JOIN aliases a ON a.Id=g.Id
+                  JOIN Games p ON p.Id=COALESCE(a.CardId,g.Id)
+                  LEFT JOIN GameDisplayNames n ON n.GameId=p.Id AND n.OriginalTitle=p.Title
+                  WHERE $scope<>'discovery' AND ($scope<>'local' OR g.Local=1)
                   UNION ALL
-                  SELECT d.Id,d.Title,d.Platforms,0,1,d.Series,CASE WHEN d.SourceUrl LIKE 'https://en.wikipedia.org/%' THEN 'Wikipedia infobox' ELSE 'Wikidata' END FROM DiscoveryGames d
+                  SELECT d.Id,d.Title,d.Platforms,0,1,d.Series,CASE WHEN d.SourceUrl LIKE 'https://en.wikipedia.org/%' THEN 'Wikipedia infobox' ELSE 'Wikidata' END,d.Id,d.Title FROM DiscoveryGames d
                   WHERE $scope IN ('all','discovery') AND ($scope='discovery' OR NOT EXISTS
-                    (SELECT 1 FROM Games g LEFT JOIN GameDescriptions gd ON gd.GameId=g.Id WHERE lower(g.Title)=lower(d.Title) OR gd.SourceTitle=d.WikiTitle))
-                )
-                """;
-            string filter = """
-                 FROM cards c LEFT JOIN GameInsights i ON i.GameId=c.Id
-                 WHERE ($search='' OR instr(lower(c.Title||' '||COALESCE(NULLIF(i.Series,''),c.KnownSeries)),lower($search))>0)
+                    (SELECT 1 FROM Games g LEFT JOIN GameDescriptions gd ON gd.GameId=g.Id
+                     LEFT JOIN GameDisplayNames n ON n.GameId=g.Id AND n.OriginalTitle=g.Title
+                     WHERE lower(g.Title)=lower(d.Title) OR lower(n.DisplayTitle)=lower(d.Title)
+                       OR gd.SourceTitle=d.WikiTitle OR n.SourceId=d.Id))
+                ), matches AS (
+                  SELECT c.Id,c.Title,c.System,c.Local,c.Discovery,c.KnownSeries,i.GameId,i.Tags,i.Series,i.SeriesSource,
+                    i.Model,i.DescriptionHash,i.Views,i.ViewsMonth,i.UpdatedAt,c.KnownSeriesSource,
+                    ROW_NUMBER() OVER (PARTITION BY c.Discovery,c.Id ORDER BY i.GameId IS NULL,
+                        c.Id<>c.MetadataId,c.MetadataId) AS CopyNumber
+                  FROM cards c LEFT JOIN GameInsights i ON i.GameId=c.MetadataId
+                  WHERE ($search='' OR instr(lower(c.Title||' '||c.OriginalTitle||' '||COALESCE(NULLIF(i.Series,''),c.KnownSeries)),lower($search))>0)
                    AND ($supported=0 OR retrohub_supported_platforms(c.System)=1)
-                   AND ($tag='' OR ($tag='Unclassified' AND (i.Tags IS NULL OR json_array_length(i.Tags)=0) AND NOT EXISTS (SELECT 1 FROM WikipediaTags w WHERE w.GameId=c.Id))
+                   AND retrohub_catalog_systems_match(c.System,$systems)=1
+                   AND ($tag='' OR ($tag='Unclassified' AND (i.Tags IS NULL OR json_array_length(i.Tags)=0) AND NOT EXISTS (SELECT 1 FROM WikipediaTags w WHERE w.GameId=c.MetadataId))
                      OR EXISTS (SELECT 1 FROM json_each(i.Tags) t WHERE json_extract(t.value,'$.tag')=$tag)
-                     OR EXISTS (SELECT 1 FROM WikipediaTags w WHERE w.GameId=c.Id AND w.Tag=$tag))
+                     OR EXISTS (SELECT 1 FROM WikipediaTags w WHERE w.GameId=c.MetadataId AND w.Tag=$tag))
+                )
                 """;
             void Bind(SqliteCommand c)
             {
                 c.Parameters.AddWithValue("$scope", scope); c.Parameters.AddWithValue("$tag", tag); c.Parameters.AddWithValue("$search", search);
                 c.Parameters.AddWithValue("$supported", supportedOnly?1:0);
+                c.Parameters.AddWithValue("$aliases", aliases);
+                c.Parameters.AddWithValue("$systems", BindCatalogSystems(systems));
             }
-            using var count = _db.CreateCommand(); count.CommandText = source + "SELECT COUNT(*)" + filter; Bind(count);
+            using var count = _db.CreateCommand(); count.CommandText = source + "SELECT COUNT(*) FROM matches WHERE CopyNumber=1"; Bind(count);
             long total = (long)count.ExecuteScalar()!;
             using var command = _db.CreateCommand();
-            command.CommandText = source + "SELECT c.Id,c.Title,c.System,c.Local,c.Discovery,c.KnownSeries,i.GameId,i.Tags,i.Series,i.SeriesSource,i.Model,i.DescriptionHash,i.Views,i.ViewsMonth,i.UpdatedAt,c.KnownSeriesSource" + filter
-                + (popular ? " ORDER BY CASE WHEN i.ViewsMonth=$month THEN COALESCE(i.Views,-1) ELSE -1 END DESC,c.Title" : " ORDER BY c.Title") + " LIMIT $size OFFSET $offset";
+            command.CommandText = source + "SELECT * FROM matches WHERE CopyNumber=1"
+                + (popular ? " ORDER BY CASE WHEN ViewsMonth=$month THEN COALESCE(Views,-1) ELSE -1 END DESC,Title,Id" : " ORDER BY Title,Id") + " LIMIT $size OFFSET $offset";
             Bind(command); if (popular) command.Parameters.AddWithValue("$month", MetadataPopularity.Month(DateTimeOffset.UtcNow));
             command.Parameters.AddWithValue("$size", size); command.Parameters.AddWithValue("$offset", (long)page * size);
             using var r = command.ExecuteReader(); var rows = new List<MetadataCard>();
@@ -210,7 +227,7 @@ public sealed partial class Catalog
     }
     public IReadOnlyList<MetadataCard> BrowseMetadata(string scope, string tag, string search, bool popular)
     {
-        var insights = Insights(); var library = Library();
+        var insights = Insights(); var library = BrowseLibrary([]).Games;
         IEnumerable<MetadataCard> cards = library.Where(g => scope != "local" || g.Local).Select(g => new MetadataCard(g.Id, g.Title, g.SystemName, false, g.Local, insights.GetValueOrDefault(g.Id)));
         if (scope == "discovery") cards = [];
         if (scope is "all" or "discovery")

@@ -10,6 +10,12 @@ static class ConsoleHeading
         WidthRequest=Chrome.Dp(147),HeightRequest=Chrome.Dp(54),Aspect=Aspect.AspectFit,
         HorizontalOptions=LayoutOptions.Start
     };
+    public static View ShelfTitle(string title, string automationId) => new Label
+    {
+        Text = title, AutomationId = automationId, TextColor = Colors.White, FontSize = Chrome.Dp(27),
+        HeightRequest = Chrome.Dp(54), VerticalTextAlignment = TextAlignment.Center,
+        Margin = Chrome.Thick(5, 0), Shadow = new Shadow { Brush = Brush.White, Radius = 12, Opacity = .45f }
+    };
     public static View Create(string heading, string system, string automationId)
     {
         var theme=ArtworkRecipe.Theme(system);
@@ -19,7 +25,9 @@ static class ConsoleHeading
             "PlayStation 2" => ("console_ps2.png",180d),
             "PSP" => ("console_psp.png",210d),
             "Xbox" => ("console_xbox.png",128d),
+            "Xbox 360" => ("console_xbox360.png",157d),
             "Wii" => ("console_wii.png",65d),
+            "Wii U" => ("console_wiiu.png",100d),
             "GBA" => ("console_gba.png",200d),
             _ => ("",0d)
         };

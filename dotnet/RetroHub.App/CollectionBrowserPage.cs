@@ -12,16 +12,25 @@ sealed class CollectionBrowserPage : ContentPage
     readonly AppState _state;
     readonly VerticalStackLayout _body = new() { Spacing = 14, Padding = 24 };
     CancellationTokenSource _stop = new();
+    internal bool IsSeriesDetail { get; }
     public CollectionBrowserPage(AppState state, string kind, string name = "")
     {
         _state = state; Title = kind == "series" && name.Length == 0 ? "All series" : kind == "setting" ? "Set in " + name : name;
-        BackgroundColor = LibraryPresentation.Background; Content = new ScrollView { Content = _body };
+        IsSeriesDetail = kind == "series" && name.Length > 0;
+        var scroll = new ScrollView { Content = _body };
+        BackgroundColor = LibraryPresentation.Background;
+        Content = scroll;
+#if ANDROID
+        if (IsSeriesDetail)
+            scroll.Loaded += (_, _) => FocusSeriesScroll();
+#endif
         var catalog = state.Catalog; if (catalog is null) return;
+        var systems = Preferences.Get(HomePage.DeviceSystemsOnly, false) ? LibraryShelves.DeviceSystems(catalog.Library()) : null;
         if(kind=="generated" && name.Length==0)
         {
             Title="AI collections";
             _body.Add(Note("Created by your local LLM from Wikipedia metadata. Membership is an AI suggestion with a source quote."));
-            var all=catalog.GeneratedCollections(supportedOnly:true); var hierarchy=catalog.CollectionParents();
+            var all=catalog.GeneratedCollections(supportedOnly:true, systems:systems); var hierarchy=catalog.CollectionParents();
             var featured=all.Where(c=>!hierarchy.ContainsKey(c.Id)&&(c.Count>=3||hierarchy.Values.Contains(c.Id))).ToArray();
             foreach(var collection in featured)
             {
@@ -42,7 +51,7 @@ sealed class CollectionBrowserPage : ContentPage
         {
             _body.Add(Note("Series from Wikipedia infoboxes · supported-platform catalog entries, not a complete franchise census."));
             var search = new SearchBar { Placeholder = "Find a series", TextColor = Palette.Text };
-            var list = new FlexLayout { Wrap=Microsoft.Maui.Layouts.FlexWrap.Wrap,AlignItems=Microsoft.Maui.Layouts.FlexAlignItems.Start }; var series = catalog.SeriesShelves(); int page = 0;
+            var list = new FlexLayout { Wrap=Microsoft.Maui.Layouts.FlexWrap.Wrap,AlignItems=Microsoft.Maui.Layouts.FlexAlignItems.Start }; var series = catalog.SeriesShelves(systems:systems); int page = 0;
             var more = new Button { Text = "More series" };
             void Show(bool reset)
             {
@@ -64,7 +73,7 @@ sealed class CollectionBrowserPage : ContentPage
             search.TextChanged += (_, _) => Show(true); more.Clicked += (_, _) => Show(false);
             _body.Add(search); _body.Add(list); _body.Add(more); Show(true); return;
         }
-        var games = kind=="generated"?catalog.GeneratedCollectionGames(name,supportedOnly:true):catalog.CollectionGames(kind, name,supportedOnly:true);
+        var games = kind=="generated"?catalog.GeneratedCollectionGames(name,supportedOnly:true, systems:systems):catalog.CollectionGames(kind, name,supportedOnly:true, systems:systems);
         var ordered=kind=="series"?catalog.OrderSeriesGames(games,SeriesOrder.OldestFirst):games;
         Picker? seriesSort=null;
         if(kind=="series"&&games.Count>0)
@@ -81,11 +90,11 @@ sealed class CollectionBrowserPage : ContentPage
         }
         if(kind=="generated")
         {
-            var collection=catalog.GeneratedCollections(supportedOnly:true).FirstOrDefault(c=>c.Id==name);
+            var collection=catalog.GeneratedCollections(supportedOnly:true, systems:systems).FirstOrDefault(c=>c.Id==name);
             Title=collection?.Name??"AI collection";
             _body.Add(Note(collection?.Description??"This collection is empty or no longer available."));
             _body.Add(Note("Reviewed AI membership · open a game and expand “Why this game?” for evidence."));
-            var links=catalog.CollectionParents(); var all=catalog.GeneratedCollections(supportedOnly:true);
+            var links=catalog.CollectionParents(); var all=catalog.GeneratedCollections(supportedOnly:true, systems:systems);
             if(links.TryGetValue(name,out var parentId))
             {
                 var parent=all.FirstOrDefault(c=>c.Id==parentId);
@@ -98,6 +107,7 @@ sealed class CollectionBrowserPage : ContentPage
         }
         else _body.Add(Note("Series membership from the imported Wikipedia catalog."));
         if(kind!="series") _body.Add(Note($"{games.Count:N0} games"));
+        if (systems is not null && games.Count == 0) _body.Add(Note("No games for systems with games on this device."));
         IReadOnlyDictionary<string,SeriesGameGuide> guides=kind=="series"?catalog.SeriesGuides(name):new Dictionary<string,SeriesGameGuide>();
         var guideArea=new VerticalStackLayout { Spacing=10 };
         var guideStatus=Note("");
@@ -224,6 +234,17 @@ sealed class CollectionBrowserPage : ContentPage
         if(seriesSort is not null) seriesSort.SelectedIndexChanged+=(_,_)=> { ordered=catalog.OrderSeriesGames(games,(SeriesOrder)Math.Clamp(seriesSort.SelectedIndex,0,2)); cards.Clear(); shown=0; More(); };
         next.Clicked += (_,_)=>More(); _body.Add(cards); _body.Add(next); RenderGuide(); More();
     }
+
+#if ANDROID
+    internal void FocusSeriesScroll()
+    {
+        // The controller can highlight the sort picker without moving native focus past the hero.
+        if (Content.Handler?.PlatformView is not Android.Views.ViewGroup scroll) return;
+        scroll.FocusableInTouchMode = true;
+        scroll.DescendantFocusability = Android.Views.DescendantFocusability.BeforeDescendants;
+        scroll.RequestFocus();
+    }
+#endif
     CancellationTokenSource _guideStop=new();
     protected override void OnDisappearing() { _stop.Cancel(); _guideStop.Cancel(); base.OnDisappearing(); }
     static Label Note(string text) => new() { Text=text,FontSize=14,TextColor=Palette.Text,LineBreakMode=LineBreakMode.WordWrap };

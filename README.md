@@ -10,7 +10,7 @@ save synchronization, and an offline game-discovery catalog.
 ## Features
 
 - Animated 3D cover flow for recent games and console libraries.
-- Native emulator integrations for GameCube, PSP, PlayStation 2, and original Xbox.
+- Native emulator integrations for GameCube, PSP, PlayStation 2, original Xbox, and Wii U.
   Core availability depends on platform and processor.
 - QR pairing, local Wi-Fi discovery, and camera-free pairing codes.
 - Paired-device transfers for games, supported saves, catalog metadata, and artwork.

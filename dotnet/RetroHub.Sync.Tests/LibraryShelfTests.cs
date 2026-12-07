@@ -95,6 +95,48 @@ public sealed class LibraryShelfTests
         Assert.Equal("GameCube", shelf.Heading);
     }
 
+    [Fact]
+    public async Task Console_frequency_counts_sessions_across_games_and_rom_aliases()
+    {
+        await using var node = TestNode.Create();
+        var catalog = node.Node.Catalog;
+        var now = DateTimeOffset.UtcNow;
+        catalog.CheckpointPlay("cube-session", "cube", TimeSpan.FromHours(2), now);
+        catalog.CheckpointPlay("xbox-session", "xbox", TimeSpan.FromMinutes(20), now);
+        catalog.CheckpointPlay("psp-session", "gran-turismo", TimeSpan.FromMinutes(1), now);
+        catalog.CheckpointPlay("psp-session", "gran-turismo", TimeSpan.FromMinutes(2), now);
+        catalog.CheckpointPlay("psp-alias-session", "gran-turismo-copy", TimeSpan.FromMinutes(1), now);
+        catalog.CheckpointPlay("psp-other-session", "exit", TimeSpan.FromMinutes(1), now);
+        catalog.CheckpointPlay("failed-launch", "ps2", TimeSpan.Zero, now);
+        var games = new[]
+        {
+            Game("cube", "Animal Crossing", "gamecube"), Game("ps2", "Beyond Good & Evil", "ps2"),
+            Game("gran-turismo", "Gran Turismo", "psp"), Game("exit", "Exit", "psp"), Game("xbox", "Halo", "xbox")
+        };
+
+        var counts = catalog.PlaySessionCounts(new Dictionary<string, string> { ["gran-turismo-copy"] = "gran-turismo" });
+        var shelves = LibraryShelves.Consoles(games, counts);
+
+        Assert.Equal(2, counts["gran-turismo"]);
+        Assert.False(counts.ContainsKey("ps2"));
+        Assert.Equal(["PlayStation Portable", "GameCube", "Xbox", "PlayStation 2"], shelves.Select(shelf => shelf.Heading));
+    }
+
+    [Fact]
+    public void Game_frequency_orders_by_session_count_then_title()
+    {
+        var games = new[]
+        {
+            Game("zelda", "Zelda", "gamecube"), Game("chibi", "Chibi-Robo!", "gamecube"),
+            Game("animal", "Animal Crossing", "gamecube"), Game("luigi", "Luigi's Mansion", "gamecube"),
+            Game("batman", "Batman", "gamecube")
+        };
+        var counts = new Dictionary<string, long> { ["zelda"] = 4, ["luigi"] = 2, ["chibi"] = 2 };
+
+        Assert.Equal(["animal", "batman", "chibi", "luigi", "zelda"], LibraryShelves.OrderGames(games).Select(game => game.Id));
+        Assert.Equal(["zelda", "chibi", "luigi", "animal", "batman"], LibraryShelves.OrderGames(games, counts).Select(game => game.Id));
+    }
+
     static LibraryEntry Game(string id, string title, string system) =>
         new(id, title, system, true, "", false);
 }

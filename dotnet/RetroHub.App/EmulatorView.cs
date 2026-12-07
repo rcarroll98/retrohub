@@ -16,6 +16,11 @@ public class EmulatorView : View
     private bool _backOverlayVisible;
     private bool _hostPresenting;
 
+#if ANDROID
+    internal float PreferredFrameRate { get; set; }
+    internal Action<short, short, bool>? WiiUGamePadTouch { get; set; }
+#endif
+
     public nint Surface { get; private set; }
     public int SurfaceWidth { get; private set; }
     public int SurfaceHeight { get; private set; }

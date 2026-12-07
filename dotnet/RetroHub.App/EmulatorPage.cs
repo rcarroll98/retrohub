@@ -5,6 +5,9 @@ namespace RetroHub.App;
 
 public class EmulatorPage : ContentPage
 {
+#if WINDOWS
+    private Xbox360Player? _xbox360Player;
+#endif
     private readonly AppState _state;
     private readonly LibraryEntry _game;
     private readonly EmulatorEngine _engine;
@@ -325,6 +328,10 @@ public class EmulatorPage : ContentPage
         _surface.HostSizeChanged += (_, _) => ResizeToSurface();
         var engine = EmulatorChoice.For(game.SystemName, System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture);
         _engine = engine ?? EmulatorEngine.Dolphin;
+#if ANDROID
+        if (engine == EmulatorEngine.Ppsspp)
+            _surface.PreferredFrameRate = 60;
+#endif
         if (engine is null)
         {
             _biosSystem = null;
@@ -339,11 +346,16 @@ public class EmulatorPage : ContentPage
             return;
         }
         RecentPlay.Remember(game.Id);
-        _biosSystem = _engine is EmulatorEngine.ArmsX2 or EmulatorEngine.Pcsx2
-            ? LibrarySystem.PlayStation2Bios
-            : _engine == EmulatorEngine.Xbox && !OperatingSystem.IsAndroid()
-                ? LibrarySystem.XboxBios
-                : null;
+        _biosSystem = _engine switch
+        {
+            EmulatorEngine.ArmsX2 or EmulatorEngine.Pcsx2 => LibrarySystem.PlayStation2Bios,
+            EmulatorEngine.SwanStation => LibrarySystem.PlayStationBios,
+            EmulatorEngine.Flycast => LibrarySystem.DreamcastSystem,
+            EmulatorEngine.Cemu => LibrarySystem.WiiUSystem,
+            EmulatorEngine.Xbox when !OperatingSystem.IsAndroid() => LibrarySystem.XboxBios,
+            _ => null
+        };
+        bool libretro = EmulatorChoice.UsesLibretro(_engine);
         _playable = true;
         ToolbarItems.Add(new ToolbarItem { Text = "Options", Command = new Command(ToggleOptions) });
         _safeAreaEdges = SafeAreaEdges;
@@ -351,11 +363,32 @@ public class EmulatorPage : ContentPage
             _actions.Add(new PlayAction("Choose folder", () => _ = PickFolderAsync()));
         _actions.Add(new PlayAction("Start", () => _ = StartAsync()));
         _actions.Add(new PlayAction("Pause", Pause));
-        _actions.Add(new PlayAction("Resume", Resume));
-        if(_engine!=EmulatorEngine.Xbox) _actions.Add(new PlayAction("Graphics · Internal resolution",()=>_ = GraphicsAsync()));
-        _actions.Add(new PlayAction("Emulator settings",()=>SettingsMenu()));
-        _actions.Add(new PlayAction("Advanced options",()=>SettingsMenu(true)));
-        if (_engine != EmulatorEngine.Xbox)
+        if (_engine == EmulatorEngine.Xbox360)
+            _actions.Add(new PlayAction("Resume", DismissOptions));
+        else
+            _actions.Add(new PlayAction("Resume", Resume));
+#if ANDROID
+        if (_engine == EmulatorEngine.Cemu)
+        {
+            _surface.WiiUGamePadTouch = (x, y, pressed) =>
+                _session?.PresentWiiUGamePadTouch(x, y, pressed && _running == 1 && !_optionsOpen && _finished == 0);
+            _actions.Add(new PlayAction("Switch Wii U display", () =>
+            {
+                if (_running == 1 && _session?.SwitchWiiUGamePadScreen() == true)
+                {
+                    DismissOptions();
+                    Resume();
+                }
+            }));
+        }
+#endif
+        if (_engine != EmulatorEngine.Xbox360 && !libretro)
+        {
+            if (_engine != EmulatorEngine.Xbox) _actions.Add(new PlayAction("Graphics · Internal resolution", () => _ = GraphicsAsync()));
+            _actions.Add(new PlayAction("Emulator settings", () => SettingsMenu()));
+            _actions.Add(new PlayAction("Advanced options", () => SettingsMenu(true)));
+        }
+        if (_engine is not (EmulatorEngine.Xbox or EmulatorEngine.Xbox360) && !libretro)
         {
             _actions.Add(new PlayAction("Save state", QuickSave));
             _actions.Add(new PlayAction("Load state", LoadGameState));
@@ -363,7 +396,7 @@ public class EmulatorPage : ContentPage
         _actions.Add(new PlayAction("Stop", () => _ = StopAsync()));
         _fullscreenAction = new PlayAction("Fullscreen", ToggleFullscreen);
         _actions.Add(_fullscreenAction);
-        if (_engine != EmulatorEngine.Xbox)
+        if (_engine is not (EmulatorEngine.Xbox or EmulatorEngine.Xbox360) && !libretro)
             _actions.Add(new PlayAction("Start without state", () => _ = StartWithoutStateAsync()));
         _actions.Add(new PlayAction("Back to library", LeavePlay));
         _status.PropertyChanged += (_, args) =>
@@ -636,6 +669,8 @@ public class EmulatorPage : ContentPage
         BackFromGraphics();
         _optionsOpen = false;
         PublishOptions();
+        if (_engine == EmulatorEngine.Xbox360 && _running == 1)
+            Resume();
     }
 
     private void ShowOptions()
@@ -643,7 +678,11 @@ public class EmulatorPage : ContentPage
         if (!_playable)
             return;
         _optionsOpen = true;
-        _optionFocus = _actions.Count > 0 ? 0 : -1;
+        _optionFocus = _engine == EmulatorEngine.Xbox360 && _running == 1
+            ? _actions.FindIndex(action => action.Title == "Resume")
+            : _actions.Count > 0 ? 0 : -1;
+        if (_engine == EmulatorEngine.Xbox360 && _running == 1)
+            Pause();
         PublishOptions();
     }
 
@@ -718,6 +757,10 @@ public class EmulatorPage : ContentPage
         var path = _state.Catalog?.SourcePath(_game.Id);
         if (string.IsNullOrWhiteSpace(path))
             return null;
+#if ANDROID
+        if (_engine == EmulatorEngine.Xbox360 && path.StartsWith("content://", StringComparison.OrdinalIgnoreCase))
+            return path;
+#endif
         try
         {
             return File.Exists(path) ? path : null;
@@ -788,8 +831,29 @@ public class EmulatorPage : ContentPage
             }
             var saveDirectory = Path.Combine(FileSystem.Current.AppDataDirectory, "emu-saves", _game.Id);
             StartupStage("game file ready");
+            if (_engine == EmulatorEngine.Xbox360)
+            {
+#if ANDROID
+                if (_pageGone || _finished == 1) return;
+                var activity = Microsoft.Maui.ApplicationModel.Platform.CurrentActivity as MainActivity
+                    ?? throw new InvalidOperationException("Android player activity is unavailable.");
+                _status.Text = "Starting Xbox 360.";
+                var playedMs = await activity.RunXbox360Async(gamePath, _state, _game.Id, resumeLatest);
+                if (playedMs > 0)
+                    await Task.Run(() => _state.Catalog.CheckpointPlay(Guid.NewGuid().ToString("N"), _game.Id,
+                        TimeSpan.FromMilliseconds(playedMs), DateTimeOffset.UtcNow));
+                if (!_pageGone) LeavePlay();
+                return;
+#elif WINDOWS
+                await StartXbox360Async(gamePath);
+                return;
+#else
+                throw new PlatformNotSupportedException("Xbox 360 is unavailable on this platform.");
+#endif
+            }
             Directory.CreateDirectory(saveDirectory);
-            await Task.Run(()=>EmulatorSettings.Prepare(_state.Catalog,_engine,_game.Id,saveDirectory));
+            var legacyResolution = await Task.Run(() =>
+                EmulatorSettings.Prepare(_state.Catalog, _engine, _game.Id, saveDirectory));
             string? bios = null;
             if (_biosSystem is { } system)
             {
@@ -881,21 +945,13 @@ public class EmulatorPage : ContentPage
             }
             _running = 1;
             StartupStage("emulator running");
-            var resolutionSetting = await Task.Run(() => _state.Catalog?.MetadataValue("graphics-resolution-" + _game.Id));
-            if(_engine!=EmulatorEngine.Xbox && int.TryParse(resolutionSetting,out int savedResolution)&&savedResolution is >=1 and <=4)
+            if (legacyResolution is int resolution)
             {
-                int resolution=savedResolution;
-                try { await Task.Run(()=>_session.InternalResolution(resolution)); }
+                try { await Task.Run(() => _session.InternalResolution(resolution)); }
                 catch(Exception) { /* Older native builds retain their working default. */ }
             }
             _xboxStarted = _engine == EmulatorEngine.Xbox;
-            _playSessionId = Guid.NewGuid().ToString("N");
-            _playClock.Restart();
-            _playLastAt = DateTimeOffset.UtcNow;
-            _playClockTimer ??= Dispatcher.CreateTimer();
-            _playClockTimer.Interval = TimeSpan.FromSeconds(5);
-            _playClockTimer.Tick += PlayClockTick;
-            _playClockTimer.Start();
+            StartPlayClock();
             if (_engine != EmulatorEngine.Xbox && _state.Catalog is not null && _state.Files is not null)
                 _stateCapture = new StateCapture(_session, _state.Catalog, _state.Files, _game.Id, gamePath,
                     Path.Combine(FileSystem.Current.CacheDirectory, "state-transfer"),verifiedContentHash);
@@ -991,6 +1047,9 @@ public class EmulatorPage : ContentPage
 
     private void ResizeToSurface()
     {
+#if WINDOWS
+        _xbox360Player?.Resize();
+#endif
         if (_session is null || _running != 1)
             return;
         if (_surface.Surface == 0)
@@ -1034,6 +1093,9 @@ public class EmulatorPage : ContentPage
     private void Pause()
     {
         _resumeAfterSurfaceLoss = false;
+#if WINDOWS
+        _xbox360Player?.Pause();
+#endif
         _session?.Pause();
         if (_playClock.IsRunning) _playLastAt = DateTimeOffset.UtcNow;
         _playClock.Stop();
@@ -1050,6 +1112,9 @@ public class EmulatorPage : ContentPage
             _status.Text = "Waiting for the game display…";
             return;
         }
+#if WINDOWS
+        _xbox360Player?.Resume();
+#endif
         _session?.Resume();
         if (_running == 1)
         {
@@ -1057,6 +1122,65 @@ public class EmulatorPage : ContentPage
             _status.Text = "Running.";
         }
     }
+
+    private void StartPlayClock()
+    {
+        _playSessionId = Guid.NewGuid().ToString("N");
+        _playClock.Restart();
+        _playLastAt = DateTimeOffset.UtcNow;
+        _playClockTimer ??= Dispatcher.CreateTimer();
+        _playClockTimer.Interval = TimeSpan.FromSeconds(5);
+        _playClockTimer.Tick += PlayClockTick;
+        _playClockTimer.Start();
+    }
+
+#if WINDOWS
+    private async Task StartXbox360Async(string gamePath)
+    {
+        PublishOptions();
+        await AfterDisplayCommitAsync();
+        if (_pageGone) return;
+        _finished = 0;
+        _finish = null;
+        var player = Xbox360Player.Start(gamePath, _surface.Surface);
+        _xbox360Player = player;
+        try
+        {
+            await player.WaitForWindowAsync();
+            if (_pageGone || _finished == 1) return;
+            var saveStatus = await player.PrepareSavesAsync(_state.Catalog!, _state.Files!, _game.Id);
+            if (_pageGone || _finished == 1) return;
+            _running = 1;
+            StartPlayClock();
+            _status.Text = saveStatus ?? "Xbox 360 running. Save in the game, then exit to sync.";
+            DismissOptions();
+            _ = WatchXbox360Async(player);
+        }
+        catch when (_pageGone || !ReferenceEquals(_xbox360Player, player))
+        {
+            // Navigation already stopped this startup.
+        }
+        catch
+        {
+            await FinishAsync();
+            throw;
+        }
+    }
+
+    private async Task WatchXbox360Async(Xbox360Player player)
+    {
+        try
+        {
+            await player.WaitForExitAsync();
+            if (!ReferenceEquals(_xbox360Player, player) || _pageGone) return;
+            int exitCode = player.ExitCode;
+            await FinishAsync();
+            if (exitCode != 0) _status.Text = $"Xenia Canary exited with code {exitCode}.";
+            if (!_pageGone) ShowOptions();
+        }
+        catch (InvalidOperationException) when (!ReferenceEquals(_xbox360Player, player)) { }
+    }
+#endif
 
     private void PlayClockTick(object? sender, EventArgs e) => CheckpointPlay();
 
@@ -1105,6 +1229,21 @@ public class EmulatorPage : ContentPage
             _playClockTimer.Stop();
             _playClockTimer.Tick -= PlayClockTick;
         }
+#if WINDOWS
+        if (_xbox360Player is { } xbox360)
+        {
+            _xbox360Player = null;
+            try
+            {
+                await xbox360.StopAsync();
+                bool captured = xbox360.ExitCode == 0 && xbox360.Saves is { } saves && await Task.Run(saves.Capture);
+                _status.Text = captured ? "In-game save captured. Syncing with paired devices…" : "Xbox 360 stopped.";
+                _ = SyncAfterStopAsync();
+            }
+            finally { xbox360.Dispose(); }
+            return;
+        }
+#endif
         // Keep the HWND and session alive while PS2's boot worker can still
         // send messages to them. Awaiting keeps the UI message loop available.
         if (_ps2StartTask is { } boot)

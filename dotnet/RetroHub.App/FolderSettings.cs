@@ -541,6 +541,28 @@ static class FolderSettings
                 emulators.Add(button);
             }
             Category("Emulators",emulators);
+            var library = new VerticalStackLayout { Padding = 20, Spacing = Chrome.Dp(10) };
+            void AddLibraryOption(string key, string automationId, string label)
+            {
+                var sort = new CheckBox { IsChecked = Preferences.Get(key, false),
+                    Color = Palette.Accent, InputTransparent = true };
+                sort.CheckedChanged += (_, args) => Preferences.Set(key, args.Value);
+                var row = new Grid { ColumnSpacing = Chrome.Dp(8), ColumnDefinitions =
+                    { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) } };
+                row.Add(sort);
+                row.Add(new Label { Text = label, TextColor = Palette.Text, VerticalOptions = LayoutOptions.Center }, 1);
+                var option = new ConsoleFocusHost { AutomationId = automationId, Child = row,
+                    OnActivate = () => { sort.IsChecked = !sort.IsChecked; return Task.CompletedTask; } };
+                SemanticProperties.SetDescription(option, label);
+                library.Add(option);
+            }
+            AddLibraryOption(HomePage.SortByPlayFrequency, "SortConsolesByPlayFrequency", "Most frequently played consoles first");
+            AddLibraryOption(HomePage.SortGamesByPlayFrequency, "SortGamesByPlayFrequency", "Most frequently played games first within each console");
+            library.Add(Note("Sorting uses the number of play sessions on this device."));
+            AddLibraryOption(HomePage.DeviceSystemsOnly, "DeviceSystemsOnly", "Show only systems with games on this device");
+            AddLibraryOption(RecentMediaScene.ShrinkWrapPreference, "ShrinkWrapRecentCases", "Show shrink wrap on Recent game cases");
+            library.Add(Note("Shrink wrap uses Blender-rendered artwork when available."));
+            Category("Library layout",library);
             Category("Artwork",sectionViews["OptionsArtwork"]);
             Category("Discovery & AI",sectionViews["OptionsMetadata"]);
             Category("ScreenScraper",sectionViews["OptionsScreenScraper"]);

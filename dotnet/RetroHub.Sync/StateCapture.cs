@@ -4,6 +4,7 @@ public interface IStateEmulator
 {
     EmulatorEngine Engine { get; }
     string StateCoreBuild { get; }
+    string StateFileExtension => ".state";
     bool CanLoadState(GameStateRecord state) => state.CoreBuild == StateCoreBuild;
     bool CanAttemptState(GameStateRecord state) => CanLoadState(state);
     Task SaveStateAsync(string path);
@@ -11,19 +12,23 @@ public interface IStateEmulator
 }
 
 public sealed class StateCapture(IStateEmulator emulator, Catalog catalog, FileStore files,
-    string gameId, string gamePath, string temporaryDirectory, string? verifiedContentHash=null)
+    string gameId, string gamePath, string temporaryDirectory, string? verifiedContentHash=null,
+    Func<Stream>? openGame = null, IndexedGameFile? indexedGame = null)
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     // Only a caller that resolved the play file from this immutable content
     // store may provide its already-verified identity. External ROMs are hashed.
-    private string? _romHash=verifiedContentHash is not null&&files.HasStoredContent(verifiedContentHash)?verifiedContentHash:null;
+    private string? _romHash = verifiedContentHash is not null && files.HasStoredContent(verifiedContentHash)
+        ? verifiedContentHash
+        : indexedGame is not null && indexedGame.Path == gamePath && files.IsProviderFileAvailable?.Invoke(indexedGame) == true
+            ? indexedGame.Hash : null;
     private string? _parentId;
 
     private async Task<string> RomHashAsync()
     {
         if (_romHash is not null)
             return _romHash;
-        using var input = File.OpenRead(gamePath);
+        using var input = openGame?.Invoke() ?? File.OpenRead(gamePath);
         _romHash = Convert.ToHexString(await SHA256.HashDataAsync(input)).ToLowerInvariant();
         return _romHash;
     }
@@ -37,7 +42,7 @@ public sealed class StateCapture(IStateEmulator emulator, Catalog catalog, FileS
             var build = emulator.StateCoreBuild; // Probe support before creating any files.
             var rom = await RomHashAsync();
             Directory.CreateDirectory(temporaryDirectory);
-            path = Path.Combine(temporaryDirectory, Guid.NewGuid().ToString("N") + ".state");
+            path = Path.Combine(temporaryDirectory, Guid.NewGuid().ToString("N") + emulator.StateFileExtension);
             await emulator.SaveStateAsync(path);
             var size = new FileInfo(path).Length;
             if (size <= 0 || size > Catalog.MaxStateBytes)
@@ -97,7 +102,7 @@ public sealed class StateCapture(IStateEmulator emulator, Catalog catalog, FileS
             if (Convert.ToHexString(SHA256.HashData(payload)).ToLowerInvariant() != state.ContentHash)
                 throw new InvalidDataException("The saved state is damaged.");
             Directory.CreateDirectory(temporaryDirectory);
-            path = Path.Combine(temporaryDirectory, Guid.NewGuid().ToString("N") + ".state");
+            path = Path.Combine(temporaryDirectory, Guid.NewGuid().ToString("N") + emulator.StateFileExtension);
             await File.WriteAllBytesAsync(path, payload);
             await emulator.LoadStateAsync(path);
             _parentId = state.Id;

@@ -36,8 +36,11 @@ Name: "startup"; Description: "Start RetroHub in the background when I sign in";
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 
 [Files]
-Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#PublishDir}\*"; DestDir: "{app}"; Excludes: "*.pdb,*.dbg,*.debug,xemu_runtime.built.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#VCRedist}"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsVCRuntime
+
+[InstallDelete]
+Type: files; Name: "{app}\xemu_runtime.built.dll"
 
 [Icons]
 Name: "{autoprograms}\RetroHub"; Filename: "{app}\RetroHub.App.exe"; Check: not WizardNoIcons

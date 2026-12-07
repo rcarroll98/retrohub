@@ -24,8 +24,8 @@ internal static partial class EmuLibrary
             {
                 if(engine==EmulatorEngine.Xbox) throw new NotSupportedException("This Xbox integration does not expose graphics controls yet.");
                 bool ps2=engine is EmulatorEngine.Pcsx2 or EmulatorEngine.ArmsX2;
-                string path=OperatingSystem.IsWindows()&&ps2?RuntimePath(NativePs2.RelativePath)
-                    :OperatingSystem.IsWindows()&&engine==EmulatorEngine.Ppsspp?RuntimePath(NativePs2.PspRelativePath)
+                string path=OperatingSystem.IsWindows()&&ps2?RuntimePath(NativeCoreRuntime.RelativePath)
+                    :OperatingSystem.IsWindows()&&engine==EmulatorEngine.Ppsspp?RuntimePath(NativeCoreRuntime.PspRelativePath)
                     :Path.Combine(_libraryDirectory??throw new NotSupportedException("Graphics controls are unavailable in this build."),engine==EmulatorEngine.Dolphin
                         ?OperatingSystem.IsWindows()?"dolphin_runtime.dll":OperatingSystem.IsAndroid()?"libdolphin_runtime.so":"libdolphin_runtime.dylib"
                         :OperatingSystem.IsAndroid()&&engine==EmulatorEngine.Ppsspp?"libppsspp_runtime.so":LibraryNames()[0]);

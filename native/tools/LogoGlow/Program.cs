@@ -37,9 +37,20 @@ if(args.FirstOrDefault()=="recent")
     Console.WriteLine($"Recent heading: {logicalWidth} x {height+padding*2} dp, same font/mask inset as intro, 12dp edge glow.");
     return;
 }
-foreach(var (name,system,width) in new[]{("gamecube","gamecube",200),("ps2","ps2",180),("psp","psp",210),("xbox","xbox",128),("wii","wii",65),("gba","gba",200)})
+string? requested = args.FirstOrDefault();
+bool externalWordmark = requested is "xbox360" or "wiiu";
+var logos = requested switch
 {
-    using var logo=SKBitmap.Decode(Path.Combine(source,"console_"+name+".png"))??throw new IOException("Build Android logo resources first.");
+    "xbox360" => new[]{("xbox360","xbox360",157)},
+    "wiiu" => new[]{("wiiu","wiiu",100)},
+    _ => new[]{("gamecube","gamecube",200),("ps2","ps2",180),("psp","psp",210),("xbox","xbox",128),("wii","wii",65),("gba","gba",200)}
+};
+foreach(var (name,system,width) in logos)
+{
+    string path = externalWordmark ? args.ElementAtOrDefault(1) ?? throw new ArgumentException($"Pass the {name} wordmark PNG.")
+        : Path.Combine(source,"console_"+name+".png");
+    using var logo=SKBitmap.Decode(path)??throw new IOException($"Could not read the console wordmark at {path}.");
+    if (externalWordmark) logo.Pixels = logo.Pixels.Select(p => new SKColor(255, 255, 255, p.Alpha)).ToArray();
     int w=(width+padding*2)*scale,h=(height+padding*2)*scale;
     using var mask=new SKBitmap(w,h);using(var c=new SKCanvas(mask))
     {

@@ -12,6 +12,9 @@ public sealed partial class AppState
     private readonly CancellationTokenSource _shutdown = new();
     private readonly SemaphoreSlim _metadataGate = new(1, 1);
     private MetadataWorker? _metadata;
+#if WINDOWS
+    private Task? _xbox360Artwork;
+#endif
     public string MetadataStatus => _metadata?.Status ?? "Metadata queue is paused.";
     public async Task ConfigureMetadataAsync()
     {
@@ -58,8 +61,8 @@ public sealed partial class AppState
     public string SaveSyncText(string gameId)
     {
         if (Catalog is null) return "Save status unavailable.";
-        var latest = Catalog.StatesForGame(gameId).FirstOrDefault();
-        var snapshot = Catalog.Snapshots(gameId).OrderByDescending(s => s.CreatedAt).FirstOrDefault();
+        var latest = Catalog.UnifiedStates(gameId).FirstOrDefault();
+        var snapshot = Catalog.UnifiedSnapshots(gameId).FirstOrDefault();
         var latestId = latest?.Id;
         if (snapshot is not null && DateTimeOffset.TryParse(snapshot.CreatedAt, out var snapshotAt)
             && (latest is null || snapshotAt > latest.CreatedAt))
@@ -142,6 +145,10 @@ public sealed partial class AppState
             LastError = ex.Message;
         }
         Ready = true;
+#if WINDOWS
+        _xbox360Artwork = Task.Run(() => WikipediaCoverService.DownloadXbox360CatalogAsync(
+            Catalog, () => LibraryChanged?.Invoke(), _shutdown.Token));
+#endif
         _ = ConfigureMetadataAsync();
         StartLocalDiscovery();
         StartSharingLoop();
@@ -153,6 +160,10 @@ public sealed partial class AppState
     public async Task ShutdownAsync()
     {
         _shutdown.Cancel();
+#if WINDOWS
+        if (_xbox360Artwork is not null)
+            await _xbox360Artwork;
+#endif
         await Downloads.DisposeAsync();
         await _metadataGate.WaitAsync();
         try { if (_metadata is not null) { await _metadata.DisposeAsync(); _metadata = null; } }

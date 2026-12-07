@@ -1,0 +1,299 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 284a2a1..5e2ba75 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -193,9 +193,11 @@ if(MSVC)
+   string(REPLACE "/Ob2" "/Ob3" CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE}")
+   string(REPLACE "/Ob2" "/Ob3" CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
+   # Link-time optimization (whole program optimization)
+-  add_compile_options($<$<CONFIG:Release>:/GL>)
+-  add_link_options($<$<CONFIG:Release>:/LTCG>)
+-  set(CMAKE_STATIC_LINKER_FLAGS_RELEASE "${CMAKE_STATIC_LINKER_FLAGS_RELEASE} /LTCG")
++  if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
++    add_compile_options($<$<CONFIG:Release>:/GL>)
++    add_link_options($<$<CONFIG:Release>:/LTCG>)
++    set(CMAKE_STATIC_LINKER_FLAGS_RELEASE "${CMAKE_STATIC_LINKER_FLAGS_RELEASE} /LTCG")
++  endif()
+ 
+ else()
+   # GCC/Clang (Linux)
+diff --git a/cmake/XeniaHelpers.cmake b/cmake/XeniaHelpers.cmake
+index 4377ff5..93d7dd4 100644
+--- a/cmake/XeniaHelpers.cmake
++++ b/cmake/XeniaHelpers.cmake
+@@ -105,7 +105,9 @@ function(xe_target_defaults target)
+     ${PROJECT_SOURCE_DIR}/third_party
+   )
+   if(MSVC)
+-    target_compile_options(${target} PRIVATE /WX)
++    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
++      target_compile_options(${target} PRIVATE /WX)
++    endif()
+     # Recreate directory structure in Visual Studio filters
+     get_target_property(_srcs ${target} SOURCES)
+     if(_srcs)
+diff --git a/src/xenia/app/emulator_window.cc b/src/xenia/app/emulator_window.cc
+index 71856ce..043a57c 100644
+--- a/src/xenia/app/emulator_window.cc
++++ b/src/xenia/app/emulator_window.cc
+@@ -9,6 +9,10 @@
+ 
+ #include "xenia/app/emulator_window.h"
+ 
++#if XE_PLATFORM_WIN32
++#include "xenia/ui/window_win.h"
++#endif
++
+ #include <regex>
+ 
+ #include "third_party/imgui/imgui.h"
+@@ -278,6 +282,13 @@ void EmulatorWindow::ShutdownGraphicsSystemPresenterPainting() {
+ }
+ 
+ void EmulatorWindow::OnEmulatorInitialized() {
++#if XE_PLATFORM_WIN32
++  static_cast<ui::Win32Window*>(window_.get())->SetRetroHubPauseHandler(
++      [this](bool pause) {
++        if (pause && !emulator_->is_paused()) emulator_->Pause();
++        if (!pause && emulator_->is_paused()) emulator_->Resume();
++      });
++#endif
+   if (!emulator_->kernel_state()
+            ->xam_state()
+            ->profile_manager()
+diff --git a/src/xenia/app/xenia_main.cc b/src/xenia/app/xenia_main.cc
+index 666e2c0..acae380 100644
+--- a/src/xenia/app/xenia_main.cc
++++ b/src/xenia/app/xenia_main.cc
+@@ -71,9 +71,12 @@
+ 
+ #if XE_PLATFORM_WIN32
+ #include "xenia/base/main_win.h"
++#include "xenia/kernel/xam/profile_manager.h"
++#include "xenia/kernel/xam/xam_state.h"
+ #endif  // XE_PLATFORM_WIN32
+ 
+ #if XE_PLATFORM_WIN32
++DECLARE_string(retrohub_parent_hwnd);
+ #define APU_OPTIONS "[any, nop, sdl, xaudio2]"
+ #define GPU_OPTIONS "[any, d3d12, vulkan, null]"
+ #define HID_OPTIONS "[any, nop, sdl, keyboard, xinput]"
+@@ -767,6 +770,19 @@ void EmulatorApp::EmulatorThread() {
+     }
+   });
+ 
++#if XE_PLATFORM_WIN32
++  if (!cvars::retrohub_parent_hwnd.empty()) {
++    auto* profiles = emulator_->kernel_state()->xam_state()->profile_manager();
++    if (!profiles->GetAccountCount()) {
++      if (!profiles->CreateProfile("RetroHub", true)) {
++        XELOGE("Could not create a local RetroHub Xbox 360 profile");
++      }
++    } else if (!profiles->IsAnyProfileSignedIn()) {
++      profiles->Login(profiles->GetAccounts()->begin()->first);
++    }
++  }
++#endif
++
+   // Enable emulator input now that the emulator is properly loaded.
+   app_context().CallInUIThread(
+       [this]() { emulator_window_->OnEmulatorInitialized(); });
+diff --git a/src/xenia/base/mapped_memory_win.cc b/src/xenia/base/mapped_memory_win.cc
+index 9c1e52b..11f34a2 100644
+--- a/src/xenia/base/mapped_memory_win.cc
++++ b/src/xenia/base/mapped_memory_win.cc
+@@ -27,7 +27,7 @@ class Win32MappedMemory : public MappedMemory {
+  public:
+   // CreateFile returns INVALID_HANDLE_VALUE in case of failure.
+   // chrispy: made inline const to get around clang error
+-  static inline constexpr HANDLE kFileHandleInvalid = INVALID_HANDLE_VALUE;
++  static inline const HANDLE kFileHandleInvalid = INVALID_HANDLE_VALUE;
+   // CreateFileMapping returns nullptr in case of failure.
+   static constexpr HANDLE kMappingHandleInvalid = nullptr;
+ 
+diff --git a/src/xenia/gpu/draw_util.cc b/src/xenia/gpu/draw_util.cc
+index e6fe8f5..245aba9 100644
+--- a/src/xenia/gpu/draw_util.cc
++++ b/src/xenia/gpu/draw_util.cc
+@@ -778,7 +778,7 @@ static inline void GetScissorTmpl(const RegisterFile& XE_RESTRICT regs,
+       pa_sc_screen_scissor_tl_tl_x, pa_sc_screen_scissor_tl_tl_y,
+       pa_sc_screen_scissor_br_br_x, pa_sc_screen_scissor_br_br_y);
+ #if XE_PLATFORM_WIN32
+-  __m128i xyoffsetadd = _mm_cvtsi64x_si128(
++  __m128i xyoffsetadd = _mm_cvtsi64_si128(
+       static_cast<unsigned long long>(pa_sc_window_offset_window_x_offset) |
+       (static_cast<unsigned long long>(pa_sc_window_offset_window_y_offset)
+        << 32));
+diff --git a/src/xenia/ui/window_win.cc b/src/xenia/ui/window_win.cc
+index 3b5e028..45289aa 100644
+--- a/src/xenia/ui/window_win.cc
++++ b/src/xenia/ui/window_win.cc
+@@ -9,7 +9,10 @@
+ 
+ #include "xenia/ui/window_win.h"
+ 
++#include <charconv>
++
+ #include "xenia/base/assert.h"
++#include "xenia/base/cvar.h"
+ #include "xenia/base/filesystem.h"
+ #include "xenia/base/logging.h"
+ #include "xenia/ui/surface_win.h"
+@@ -23,9 +26,14 @@
+ #include <ShellScalingApi.h>
+ #include <dwmapi.h>
+ 
++DEFINE_transient_string(retrohub_parent_hwnd, "", "RetroHub render host HWND",
++                        "Display");
++
+ namespace xe {
+ namespace ui {
+ 
++constexpr UINT kRetroHubControl = WM_APP + 0x360;
++
+ std::unique_ptr<Window> Window::Create(WindowedAppContext& app_context,
+                                        const std::string_view title,
+                                        uint32_t desired_logical_width,
+@@ -96,6 +104,41 @@ bool Win32Window::OpenImpl() {
+     has_registered_class = true;
+   }
+ 
++  // Only the first (game) window uses RetroHub's render surface. Any
++  // diagnostics that create an additional window keep their usual behavior.
++  static bool retrohub_window_created = false;
++  if (!retrohub_window_created && !cvars::retrohub_parent_hwnd.empty()) {
++    const auto& argument = cvars::retrohub_parent_hwnd;
++    uintptr_t handle = 0;
++    const auto result =
++        std::from_chars(argument.data(), argument.data() + argument.size(), handle);
++    auto parent = reinterpret_cast<HWND>(handle);
++    RECT area{};
++    if (result.ec != std::errc{} ||
++        result.ptr != argument.data() + argument.size() ||
++        !GetClientRect(parent, &area)) {
++      XELOGE("The RetroHub render window is unavailable");
++      return false;
++    }
++    dpi_ = GetDpiForWindow(parent);
++    if (!dpi_) {
++      dpi_ = USER_DEFAULT_SCREEN_DPI;
++    }
++    retrohub_parent_ = parent;
++    hwnd_ = CreateWindowExW(
++        0, L"XeniaWindowClass", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
++        0, 0, area.right, area.bottom, parent, nullptr, hinstance, this);
++    if (!hwnd_) {
++      XELOGE("Could not create the RetroHub render surface");
++      return false;
++    }
++    retrohub_window_created = true;
++    WindowDestructionReceiver receiver(this);
++    OnActualSizeUpdate(area.right, area.bottom, WindowResizeAction::kManual,
++                       receiver);
++    return true;
++  }
++
+   const Win32MenuItem* main_menu =
+       static_cast<const Win32MenuItem*>(GetMainMenu());
+ 
+@@ -331,6 +374,7 @@ uint32_t Win32Window::GetLatestDpiImpl() const {
+ }
+ 
+ void Win32Window::ApplyNewFullscreen() {
++  if (retrohub_parent_) return;
+   // Various functions here may send messages that may result in the
+   // listeners being invoked, and potentially cause the destruction of the
+   // window or fullscreen being toggled from inside this function.
+@@ -427,6 +471,7 @@ void Win32Window::ApplyNewFullscreen() {
+ }
+ 
+ void Win32Window::ApplyNewDesiredLogicalSize() {
++  if (retrohub_parent_) return;
+   if (IsFullscreen()) {
+     // Update the placement that will be restored when exiting fullscreen, in
+     // the DPI it was saved with (the exit rescales it if the DPI has changed).
+@@ -553,6 +598,7 @@ void Win32Window::LoadAndApplyIcon(const void* buffer, size_t size,
+ }
+ 
+ void Win32Window::ApplyNewMainMenu(MenuItem* old_main_menu) {
++  if (retrohub_parent_) return;
+   if (IsFullscreen()) {
+     // The menu will be set when exiting fullscreen.
+     return;
+@@ -1084,6 +1130,18 @@ LRESULT Win32Window::WndProc(HWND hWnd, UINT message, WPARAM wParam,
+   }
+ 
+   switch (message) {
++    case kRetroHubControl:
++      if (!retrohub_parent_) break;
++      if (wParam == 0) {
++        RECT area{};
++        if (GetClientRect(retrohub_parent_, &area)) {
++          SetWindowPos(hWnd, nullptr, 0, 0, area.right, area.bottom,
++                       SWP_NOACTIVATE | SWP_NOZORDER);
++        }
++      } else if (retrohub_pause_handler_ && (wParam == 1 || wParam == 2)) {
++        retrohub_pause_handler_(wParam == 1);
++      }
++      return 0;
+     case WM_CLOSE:
+     // In case the Windows window was somehow forcibly destroyed without
+     // WM_CLOSE.
+diff --git a/src/xenia/ui/window_win.h b/src/xenia/ui/window_win.h
+index 3ebf661..a40f972 100644
+--- a/src/xenia/ui/window_win.h
++++ b/src/xenia/ui/window_win.h
+@@ -10,6 +10,7 @@
+ #ifndef XENIA_UI_WINDOW_WIN_H_
+ #define XENIA_UI_WINDOW_WIN_H_
+ 
++#include <functional>
+ #include <memory>
+ #include <string>
+ 
+@@ -37,6 +38,9 @@ class Win32Window : public Window {
+   // Will be null if the window hasn't been successfully opened yet, or has been
+   // closed.
+   HWND hwnd() const { return hwnd_; }
++  void SetRetroHubPauseHandler(std::function<void(bool)> callback) {
++    retrohub_pause_handler_ = std::move(callback);
++  }
+ 
+   uint32_t GetMediumDpi() const override;
+ 
+@@ -106,6 +110,8 @@ class Win32Window : public Window {
+   HCURSOR arrow_cursor_ = nullptr;
+ 
+   HICON icon_ = nullptr;
++  HWND retrohub_parent_ = nullptr;
++  std::function<void(bool)> retrohub_pause_handler_;
+ 
+   uint32_t dpi_ = USER_DEFAULT_SCREEN_DPI;
+ 
+diff --git a/third_party/CMakeLists.txt b/third_party/CMakeLists.txt
+index 4307355..a0f58b4 100644
+--- a/third_party/CMakeLists.txt
++++ b/third_party/CMakeLists.txt
+@@ -332,7 +332,7 @@ else()
+     X86_AVX512VNNI
+     WITH_GZFILEOP
+   )
+-  if(NOT MSVC)
++  if(NOT CMAKE_C_COMPILER_ID STREQUAL "MSVC")
+     # GCC/Clang have native __builtin_ctz/__builtin_ctzll (MSVC gets these
+     # from fallback_builtins.h). Defining these enables optimized compare256
+     # and longest_match codepaths.
+diff --git a/src/xenia/emulator.cc b/src/xenia/emulator.cc
+index bc38d7e..c8df9ac 100644
+--- a/src/xenia/emulator.cc
++++ b/src/xenia/emulator.cc
+@@ -1264,7 +1264,8 @@ void Emulator::Resume() {
+       continue;
+     }
+ 
+-    if (!thread->is_running()) {
++    // Pause suspends live host threads without changing XThread::running_.
++    if (thread->is_running() && thread->thread()) {
+       thread->thread()->Resume(nullptr);
+     }
+   }

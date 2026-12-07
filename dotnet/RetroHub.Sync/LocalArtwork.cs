@@ -11,7 +11,9 @@ public static class ArtworkRecipe
         "ps2" or "iso" or "chd" => new("PlayStation 2", "#4784F5", "#80C8EE", "#101B38"),
         "gamecube" or "gc" or "gcm" => new("GameCube", "#9271DF", "#C4B6F3", "#201934"),
         "wii" or "wbfs" or "rvz" => new("Wii", "#70CCD9", "#D5EBEE", "#16313B"),
+        "wiiu" or "wii u" => new("Wii U", "#31BCE5", "#A7E8F8", "#142C3A"),
         "xbox" or "xiso" => new("Xbox", "#8ECF35", "#D0E697", "#182C1A"),
+        "xbox360" or "xbox 360" or "xenia" => new("Xbox 360", "#A4CD40", "#D8E9A5", "#232E1A"),
         "psp" or "pbp" or "cso" => new("PSP", "#83ADC8", "#D9E0E8", "#1A2530"),
         "gba" => new("GBA", "#9370E0", "#BFC1F1", "#241D3B"),
         _ => new("Retro", "#75A6AC", "#C7DED8", "#1C2B32")
@@ -19,8 +21,8 @@ public static class ArtworkRecipe
     public static string Prompt(LibraryEntry game, string description)
     {
         var theme = Theme(game.SystemName);
-        string foreground = theme.Name switch { "GameCube" or "GBA" => "lavender", "Xbox" => "lime green", "PlayStation 2" => "blue", "PSP" => "steel blue", "Wii" => "cyan", _ => "teal" };
-        string background = theme.Name switch { "GameCube" or "GBA" => "deep violet", "Xbox" => "dark forest green", "PlayStation 2" => "navy", _ => "charcoal" };
+        string foreground = theme.Name switch { "GameCube" or "GBA" => "lavender", "Xbox" or "Xbox 360" => "lime green", "PlayStation 2" => "blue", "PSP" => "steel blue", "Wii" or "Wii U" => "cyan", _ => "teal" };
+        string background = theme.Name switch { "GameCube" or "GBA" => "deep violet", "Xbox" or "Xbox 360" => "dark forest green", "PlayStation 2" => "navy", _ => "charcoal" };
         return "Minimal flat SVG-style silhouette of " + description[..Math.Min(700, description.Length)] + ". "
             + $"Exactly two solid colors: {foreground} silhouette on a solid {background} background. "
             + "One centered object or tightly grouped action, a clean silhouette with gentle curves, slightly more recognizable contour detail, a few essential cutouts, generous empty space, consistent icon scale, straight-on view, wide landscape canvas. "

@@ -48,6 +48,9 @@ native/deps/
 *.chd
 *.rvz
 *.wbfs
+*.wua
+*.wud
+*.wux
 *.qcow2
 *.state
 *.sav

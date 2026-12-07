@@ -306,7 +306,21 @@ index 47bb0a9..442e634 100644
          }
          // Note: Retaining the memory allocated by stbi_load. It's used in place
          // by the SDL surface.
-@@ -1137,6 +1243,7 @@ static void display_very_early_init(DisplayOptions *o)
+@@ -1137,6 +1243,21 @@ static void display_very_early_init(DisplayOptions *o)
++#if defined(_WIN32) && defined(CONFIG_VULKAN)
++    if (g_config.display.renderer == CONFIG_DISPLAY_RENDERER_VULKAN) {
++        const char *vendor = (const char *)glGetString(GL_VENDOR);
++        const char *version = (const char *)glGetString(GL_VERSION);
++
++        // This AMD driver crashes during the OpenGL texture query for Vulkan sharing.
++        if (vendor && version && strcmp(vendor, "ATI Technologies Inc.") == 0 &&
++            g_str_has_suffix(version, " 26.11.2.261114")) {
++            fprintf(stderr, "xemu: using OpenGL because AMD driver 26.11.2 crashes during Vulkan texture sharing.\n");
++            g_config.display.renderer = CONFIG_DISPLAY_RENDERER_OPENGL;
++        }
++    }
++#endif
++
      // Initialize offscreen rendering context now
      nv2a_context_init();
      SDL_GL_MakeCurrent(NULL, NULL);

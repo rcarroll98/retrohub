@@ -13,6 +13,8 @@ public sealed class PortableStateCandidatesTests
     [InlineData(EmulatorEngine.ArmsX2, Phone, EmulatorEngine.Pcsx2, Pc)]
     [InlineData(EmulatorEngine.Ppsspp, "8616373ee36a925fd36353497ceb6ca01b5612a218d8fd3e9c09b0d241a123b0", EmulatorEngine.Ppsspp, "f24686e1ca70e916c682dc3b1443fd384766dc300634b61fe6cdf10203e86da4")]
     [InlineData(EmulatorEngine.Ppsspp, "f24686e1ca70e916c682dc3b1443fd384766dc300634b61fe6cdf10203e86da4", EmulatorEngine.Ppsspp, "8616373ee36a925fd36353497ceb6ca01b5612a218d8fd3e9c09b0d241a123b0")]
+    [InlineData(EmulatorEngine.Ppsspp, "8a5a960441d3ff0ae6958a1547e5e704296c1eb2b655d4e4deed301f01509bee", EmulatorEngine.Ppsspp, "f24686e1ca70e916c682dc3b1443fd384766dc300634b61fe6cdf10203e86da4")]
+    [InlineData(EmulatorEngine.Ppsspp, "8a5a960441d3ff0ae6958a1547e5e704296c1eb2b655d4e4deed301f01509bee", EmulatorEngine.Ppsspp, "817e5cb5088b00163d726756140ddb661b6cede2b2550362e69aad2cd481067f")]
     [InlineData(EmulatorEngine.Dolphin, "c6ebd623c6a00e1aa3e735d177fdfd07af7c62d38dec987784bdd04705f4fe91", EmulatorEngine.Dolphin, "0ce7967d84affbc1e83dc9d03c49576df2efbc996ac6b02f69425d02c8a9e38b")]
     [InlineData(EmulatorEngine.Dolphin, "0ce7967d84affbc1e83dc9d03c49576df2efbc996ac6b02f69425d02c8a9e38b", EmulatorEngine.Dolphin, "c6ebd623c6a00e1aa3e735d177fdfd07af7c62d38dec987784bdd04705f4fe91")]
     public async Task Candidates_sync_both_ways_and_require_manual_restore(

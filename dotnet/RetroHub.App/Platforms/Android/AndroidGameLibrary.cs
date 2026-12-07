@@ -23,7 +23,7 @@ static class AndroidGameLibrary
         };
         files.OpenProviderFile = source => Open(source.Path);
     }
-    static Stream Open(string uri)
+    internal static Stream Open(string uri)
     {
         using var descriptor = Resolver.OpenFileDescriptor(Android.Net.Uri.Parse(uri)!, "r")
             ?? throw new IOException("Cannot open selected game file.");

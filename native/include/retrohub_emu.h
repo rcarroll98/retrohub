@@ -23,6 +23,9 @@ extern "C" {
 #define RH_ENGINE_PCSX2 3
 #define RH_ENGINE_XBOX 4
 #define RH_ENGINE_PPSSPP 5
+#define RH_ENGINE_SWANSTATION 7
+#define RH_ENGINE_FLYCAST 8
+#define RH_ENGINE_CEMU 9
 
 #define RH_HOST_ANDROID 1
 #define RH_HOST_WINDOWS 2

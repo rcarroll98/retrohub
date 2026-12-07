@@ -13,9 +13,9 @@ public sealed partial class Catalog
             while(r.Read()) result[r.GetString(0)]=r.GetString(1); return result;
         }
     }
-    public IReadOnlyList<GeneratedCollection> FeaturedCollections(bool supportedOnly=true)
+    public IReadOnlyList<GeneratedCollection> FeaturedCollections(bool supportedOnly=true, IReadOnlySet<string>? systems=null)
     {
-        var parents=CollectionParents(); return GeneratedCollections(supportedOnly).Where(c=>c.Count>=3&&!parents.ContainsKey(c.Id)).ToArray();
+        var parents=CollectionParents(); return GeneratedCollections(supportedOnly,systems).Where(c=>c.Count>=3&&!parents.ContainsKey(c.Id)).ToArray();
     }
     public void SaveCollectionParent(string childId,GeneratedCollection parent,string model,double confidence,string reason)
     {

@@ -50,5 +50,24 @@
     "commit": "dc10b4cea96e403d30c17ed53551fdaf023bc17f",
     "patch": "xemu.patch",
     "url": "https://github.com/xemu-project/xemu.git"
+  },
+  {
+    "name": "swanstation",
+    "path": "",
+    "commit": "631f0fb31b809e0f889d7c551fe695788e39c1d3",
+    "url": "https://github.com/libretro/swanstation.git"
+  },
+  {
+    "name": "flycast",
+    "path": "",
+    "commit": "a6d31a465173d3b787ad806bd44ffa8a05aa0847",
+    "url": "https://github.com/flyinghead/flycast.git"
+  },
+  {
+    "name": "cemu-libretro",
+    "path": "",
+    "commit": "290dd22993e5c0fac82346c05b8a8392aacac960",
+    "patch": "cemu-retrohub.patch",
+    "url": "https://github.com/WizzardSK/cemu-libretro.git"
   }
 ]

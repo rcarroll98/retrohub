@@ -88,16 +88,23 @@ public static class ControllerNavigation
     }
     // A rebuild may replace every cover/ScrollView. Restore by stable IDs after
     // layout, unless a newer user action has already chosen a different target.
-    internal static Action PreserveView(Page page)
+    internal static Action PreserveView(Page page, bool preferCoverFlow = false)
     {
         var memory=Memories.TryGetValue(page,out var saved)&&saved.Pinned?saved:Capture(page);
         Remember(page,memory);long revision=_inputRevision;
         return ()=>page.Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(60),()=>
         {
-            if(revision==_inputRevision&&IsVisiblePage(page)&&ReferenceEquals(_page,page))Restore(page,memory);
+            if(revision!=_inputRevision||!IsVisiblePage(page)||!ReferenceEquals(_page,page))return;
+            if(preferCoverFlow&&!_userMoved&&FindEditing(page) is null&&FindFocusedPicker(page) is null)
+            {
+                var targets=Collect(page);
+                int index=targets.FindIndex(target=>target is ConsoleTarget { PrefersInitial:true, Host:RecentMediaScene });
+                if(index>=0){Apply(index,targets,reveal:false);return;}
+            }
+            Restore(page,memory,afterNavigation:false);
         });
     }
-    static bool Restore(Page page,PageMemory memory)
+    static bool Restore(Page page,PageMemory memory,bool afterNavigation=true)
     {
         var targets=Collect(page);VisualElement? prior=null;memory.View?.TryGetTarget(out prior);
         int index=targets.FindIndex(t=>ReferenceEquals(t.View,prior)&&prior is not null);
@@ -105,7 +112,13 @@ public static class ControllerNavigation
         if(index<0)return false;
         _nextReveal=null;
         Apply(index,targets,reveal:false);_userMoved=true;
-        RestoreScrolls(page,memory);
+        bool discoverRefresh = !afterNavigation && page is HomePage { IsDiscover:true };
+        RestoreScrolls(page,memory,keepAnimating:discoverRefresh);
+        if(discoverRefresh)
+        {
+            Remember(page,memory with {Pinned=false});
+            return true;
+        }
         // Android can recreate its native ScrollViews during the pop transition.
         // Keep the pre-navigation snapshot until that layout has settled.
         long revision=_inputRevision;
@@ -116,7 +129,7 @@ public static class ControllerNavigation
         });
         return true;
     }
-    static void RestoreScrolls(Page page,PageMemory memory)
+    static void RestoreScrolls(Page page,PageMemory memory,bool keepAnimating=false)
     {
         var scrolls=Scrolls(page).ToArray();
         foreach(var saved in memory.Scrolls)
@@ -124,9 +137,10 @@ public static class ControllerNavigation
             saved.View.TryGetTarget(out var priorScroll);
             var scroll=scrolls.FirstOrDefault(s=>ReferenceEquals(s,priorScroll))??
                 (string.IsNullOrEmpty(saved.Key)?null:scrolls.FirstOrDefault(s=>s.AutomationId==saved.Key));
-            if(scroll is null)continue;
+            if(scroll is null || (keepAnimating && scroll.AnimationIsRunning("ControllerScroll")))continue;
             scroll.AbortAnimation("ControllerScroll");
-            _=scroll.ScrollToAsync(saved.X,saved.Y,false);
+            if(Math.Abs(scroll.ScrollX-saved.X)>=1 || Math.Abs(scroll.ScrollY-saved.Y)>=1)
+                _=scroll.ScrollToAsync(saved.X,saved.Y,false);
 #if ANDROID && DEBUG
             Android.Util.Log.Debug("RetroHubFocus",$"restore {saved.Key}: x={saved.X:0.0} y={saved.Y:0.0} viewport={scroll.Width:0}x{scroll.Height:0}");
 #endif
@@ -186,18 +200,18 @@ public static class ControllerNavigation
         if (editing is not null)
         {
             PlaceOn(editing);
-            editing.Unfocus();
+            UnfocusInput(page, editing);
         }
         else if (FindFocusedPicker(page) is Picker picker)
         {
             PlaceOn(picker);
-            picker.Unfocus();
+            UnfocusInput(page, picker);
         }
         else
         {
             EnsureFocusAlive();
         }
-        if (page is ISpatialFocus && editing is null)
+        if (page is ISpatialFocus)
         {
             if(horizontal&&_highlighted?.View is IHorizontalFocus row) return row.MoveHorizontal(direction);
             return StepSpatial(direction, horizontal);
@@ -288,6 +302,14 @@ public static class ControllerNavigation
             _ = home.ChangeSectionAsync(direction);
     }
 
+    internal static void SwitchLibraryView(SectionTriggers shoulders, XboxPadSource source)
+    {
+        var page = VisiblePage() as HomePage;
+        int direction = shoulders.Update(source.LeftShoulder ? 1 : 0, source.RightShoulder ? 1 : 0,
+            page is not null && CanChangeSection());
+        if (direction != 0) _ = page!.SwitchLibraryViewAsync(direction);
+    }
+
     public static EmulatorEngine? PlayEngine()
     {
         return VisiblePage() is EmulatorPage play ? play.Engine : null;
@@ -318,13 +340,13 @@ public static class ControllerNavigation
             Adopt(page);
         if (FindEditing(page) is InputView editing)
         {
-            editing.Unfocus();
+            UnfocusInput(page, editing);
             _userMoved = true;
             return true;
         }
         if (FindFocusedPicker(page) is Picker openPicker)
         {
-            openPicker.Unfocus();
+            UnfocusInput(page, openPicker);
             _userMoved = true;
             return true;
         }
@@ -465,6 +487,8 @@ public static class ControllerNavigation
         if (_page is null)
             return;
         if(!Memories.TryGetValue(_page,out var saved)||!saved.Pinned)Remember(_page,Capture(_page));
+        _nextReveal = null;
+        foreach (var scroll in Scrolls(_page)) scroll.AbortAnimation("ControllerScroll");
         ClearHighlight();
         _page.Appearing -= OnPageAppearing;
         if (_toolbar is not null)
@@ -517,7 +541,7 @@ public static class ControllerNavigation
             if (!ReferenceEquals(_page, page) || _userMoved || BootSequence.IsRunning)
                 return;
             if(Memories.TryGetValue(page,out var memory)&&Restore(page,memory))return;
-            FocusFirst();
+            FocusFirst(reveal: page is not CollectionBrowserPage { IsSeriesDetail: true });
         });
     }
 
@@ -565,7 +589,7 @@ public static class ControllerNavigation
             Unwatch(child);
     }
 
-    static void FocusFirst()
+    static void FocusFirst(bool reveal = true)
     {
         if (_page is null)
             return;
@@ -578,7 +602,7 @@ public static class ControllerNavigation
             _focusIndex = -1;
             return;
         }
-        Apply(index, targets);
+        Apply(index, targets, reveal);
     }
 
     static void Show(VisualElement element)
@@ -626,6 +650,8 @@ public static class ControllerNavigation
         {
             var current = targets.FindIndex(target => target.Same(_targets[_focusIndex]));
             index = current + (direction > 0 ? 1 : -1);
+            if (_page is CollectionBrowserPage { IsSeriesDetail: true } && (index < 0 || index >= targets.Count))
+                return true;
             if (index < 0)
                 index = targets.Count - 1;
             else if (index >= targets.Count)
@@ -662,7 +688,7 @@ public static class ControllerNavigation
         }
         if (!_userMoved)
         {
-            FocusFirst();
+            FocusFirst(reveal: _page is not CollectionBrowserPage { IsSeriesDetail: true });
             return;
         }
         var match = NearestSurvivor(targets, viewsOnly: true) ?? NearestSurvivor(targets, viewsOnly: false);
@@ -824,6 +850,18 @@ public static class ControllerNavigation
         return null;
     }
 
+    static void UnfocusInput(Page page, VisualElement input)
+    {
+        if (page is HomePage home) home.UnfocusInput(input);
+        else
+        {
+#if ANDROID
+            if (page is CollectionBrowserPage { IsSeriesDetail: true } series) series.FocusSeriesScroll();
+#endif
+            input.Unfocus();
+        }
+    }
+
     static Picker? FindFocusedPicker(Element element)
     {
         if (element is Picker picker && picker.IsFocused)
@@ -872,13 +910,15 @@ public static class ControllerNavigation
         try
         {
             bool coverFlow=element is RecentMediaScene;
-            if (_page is not HomePage || (!coverFlow && element is not ConsoleFocusHost { LiftOnFocus: true }))
+            var home=_page as HomePage;
+            bool discoverScroll=home?.IsDiscoverScroll(scroll)==true;
+            bool seriesScroll=_page is CollectionBrowserPage { IsSeriesDetail: true };
+            if (!discoverScroll && !seriesScroll && (home is null || (!coverFlow && element is not ConsoleFocusHost { LiftOnFocus: true })))
             {
                 await scroll.ScrollToAsync(element, ScrollToPosition.MakeVisible, true);
                 return;
             }
-            // Center the active game/row. Coordinates exclude this scroll's own
-            // offset, but include any inner shelf that has already moved.
+            // Coordinates exclude this scroll's own offset and include inner scroll offsets.
             double x=0,y=0;
             Element? child=element;
             while (child is VisualElement view && !ReferenceEquals(child,scroll))
@@ -887,7 +927,7 @@ public static class ControllerNavigation
                 child=view.Parent;
                 if(child is ScrollView inner && !ReferenceEquals(inner,scroll)) { x-=inner.ScrollX;y-=inner.ScrollY; }
             }
-            if(!ReferenceEquals(child,scroll)) return;
+            if(!ReferenceEquals(child,scroll) || element.Height<=0 || scroll.Height<=0) return;
             bool horizontal=scroll.Orientation is ScrollOrientation.Horizontal or ScrollOrientation.Both;
             bool vertical=scroll.Orientation is ScrollOrientation.Vertical or ScrollOrientation.Both;
             double fromX=scroll.ScrollX,fromY=scroll.ScrollY;
@@ -895,18 +935,26 @@ public static class ControllerNavigation
             // The artwork sits above its reflection and caption. Centre the
             // actual cover, rather than the bounds of that entire stage.
             double centerY=coverFlow?element.Height*RecentMediaScene.CoverCenterFraction:element.Height/2;
-            double toY=vertical?Math.Clamp(y+centerY-scroll.Height/2,0,Math.Max(0,scroll.ContentSize.Height-scroll.Height)):fromY;
+            double targetY=y+centerY-scroll.Height/2;
+            // Controls and the first Discover shelf often share the viewport.
+            // Keep the current offset if the focus target already fits there.
+            if(seriesScroll || (discoverScroll && (!coverFlow || home!.IsFirstDiscoverShelf(element))))
+            {
+                targetY=Math.Clamp(fromY,y+element.Height-Math.Max(scroll.Height,element.Height),y);
+            }
+            double toY=vertical?Math.Clamp(targetY,0,Math.Max(0,scroll.ContentSize.Height-scroll.Height)):fromY;
             if(coverFlow&&BootSequence.IsRunning)
             {
                 scroll.AbortAnimation("ControllerScroll");
                 await scroll.ScrollToAsync(toX,toY,false);return;
             }
-            if(coverFlow&&vertical)
+            if((coverFlow||discoverScroll||seriesScroll)&&vertical)
             {
                 if(RowMotion.TryGetValue(scroll,out var moving)&&scroll.AnimationIsRunning("ControllerScroll"))
                 {
                     moving.Target=toY;return;
                 }
+                if(Math.Abs(toY-fromY)<1) return;
                 scroll.AbortAnimation("ControllerScroll");RowMotion.Remove(scroll);
                 var spring=new DampedMotion(fromY){Target=toY};RowMotion.Add(scroll,spring);
                 var owner=_page;long previous=System.Diagnostics.Stopwatch.GetTimestamp();
@@ -974,9 +1022,17 @@ public static class ControllerNavigation
         if(!horizontal)
         {
             var frames=new List<FocusFrame>();
+            var discoverControls=_page is HomePage { IsDiscover:true } && targets[current].View?.Parent is Grid or FlexLayout
+                ? targets[current].View?.Parent : null;
             for(int i=0;i<targets.Count;i++)
-                if(targets[i].View is VisualElement v&&TryContentFrame(v,out var r))
-                    frames.Add(new(i,r.X,r.Y,r.Width,r.Height));
+            {
+                if(targets[i].View is not VisualElement view||!TryContentFrame(view,out var frame))continue;
+                // Search, pickers, and buttons can have different heights on the same row.
+                // Left/right reach those siblings. Up/down move past their shared row.
+                if(discoverControls is not null&&ReferenceEquals(view.Parent,discoverControls)&&
+                    frame.Top<from.Bottom&&frame.Bottom>from.Top)continue;
+                frames.Add(new(i,frame.X,frame.Y,frame.Width,frame.Height));
+            }
             return VerticalFocus.Next(new(current,from.X,from.Y,from.Width,from.Height),frames,direction);
         }
         var best = -1;

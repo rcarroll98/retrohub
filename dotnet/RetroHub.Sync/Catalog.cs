@@ -480,18 +480,18 @@ public sealed partial class Catalog : IDisposable
         }
     }
 
-    public string? SingleTip(string gameId)
+    public string? SingleTip(string gameId, bool includeMatchingGames = false)
     {
         lock (_gate)
         {
-            var tips = TipsLocked(gameId);
+            var tips = TipsLocked(gameId, includeMatchingGames);
             return tips.Count == 1 ? tips[0] : null;
         }
     }
 
-    public IReadOnlyList<(string Left, string Right, string? Ancestor)> Conflicts(string gameId)
+    public IReadOnlyList<(string Left, string Right, string? Ancestor)> Conflicts(string gameId, bool includeMatchingGames = false)
     {
-        lock (_gate) return ConflictsLocked(gameId);
+        lock (_gate) return ConflictsLocked(gameId, includeMatchingGames);
     }
 
     public IReadOnlyDictionary<string, IReadOnlyList<string>> ParentMap()
@@ -690,8 +690,14 @@ public sealed partial class Catalog : IDisposable
         return map;
     }
 
-    private List<string> TipsLocked(string gameId)
+    private List<string> TipsLocked(string gameId, bool includeMatchingGames = false)
     {
+        if (includeMatchingGames)
+        {
+            var snapshots = UnifiedSnapshots(gameId);
+            var parentsInGroup = snapshots.SelectMany(s => s.ParentIds).ToHashSet(StringComparer.Ordinal);
+            return snapshots.Where(s => !parentsInGroup.Contains(s.Id)).Select(s => s.Id).ToList();
+        }
         var ids = new List<string>();
         using (var command = _db.CreateCommand())
         {
@@ -705,9 +711,9 @@ public sealed partial class Catalog : IDisposable
         return ids.Where(id => !usedAsParent.Contains(id)).ToList();
     }
 
-    private List<(string Left, string Right, string? Ancestor)> ConflictsLocked(string gameId)
+    private List<(string Left, string Right, string? Ancestor)> ConflictsLocked(string gameId, bool includeMatchingGames = false)
     {
-        var tips = TipsLocked(gameId);
+        var tips = TipsLocked(gameId, includeMatchingGames);
         var parents = ParentMapLocked().ToDictionary(pair => pair.Key, pair => (IReadOnlyList<string>)pair.Value, StringComparer.Ordinal);
         var conflicts = new List<(string, string, string?)>();
         for (var i = 0; i < tips.Count; i++)

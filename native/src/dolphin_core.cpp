@@ -100,6 +100,14 @@ extern "C" RH_DOLPHIN_EXPORT int rh_dolphin_state(const char* path, int load, ch
     if (!path || !path[0])
         return 0;
     auto& system = Core::System::GetInstance();
+    if (load) {
+        // Automatic resume can arrive while the asynchronous boot still owns the CPU.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        while (Core::GetState(system) == Core::State::Starting &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
     const bool ok = load ? State::LoadAsSync(system, path) : State::SaveAsSync(system, path);
     if (!ok && error && capacity > 0)
         std::snprintf(error, static_cast<size_t>(capacity), "Dolphin could not %s the state.", load ? "load" : "save");
@@ -472,7 +480,7 @@ extern "C" RH_DOLPHIN_EXPORT int rh_dolphin_core_start(const char* game, void* v
     g_pump_run.store(true);
     g_pump = std::thread([] {
         auto& running = Core::System::GetInstance();
-        while (g_pump_run.load() && Core::IsRunning(running)) {
+        while (g_pump_run.load() && Core::IsRunningOrStarting(running)) {
             Core::HostDispatchJobs(running);
             std::this_thread::sleep_for(std::chrono::milliseconds(16));
         }

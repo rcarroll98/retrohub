@@ -29,9 +29,11 @@ internal sealed class WindowsBackground
     {
         _window=window; _state=state; _native=native;
         _hwnd=WinRT.Interop.WindowNative.GetWindowHandle(native);
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "appicon.ico");
+        if (File.Exists(iconPath)) native.AppWindow.SetIcon(iconPath);
         _callback=WindowProc; _taskbarCreated=RegisterWindowMessage("TaskbarCreated");
         if (!SetWindowSubclass(_hwnd,_callback,51,0)) return;
-        _icon=LoadImage(0,Path.Combine(AppContext.BaseDirectory,"appicon.ico"),1,16,16,0x10);
+        _icon=LoadImage(0,iconPath,1,16,16,0x10);
         _ownedIcon=_icon!=0; if (_icon==0) _icon=LoadIcon(0,32512);
         AddIcon();
         native.AppWindow.Closing += OnClosing;

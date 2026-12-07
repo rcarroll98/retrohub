@@ -30,8 +30,8 @@ ninja -C native/build/epoxy-wgl
 
 Stage `xemu_runtime.dll` and `libepoxy-0.dll` in
 `dotnet/RetroHub.App/Platforms/Windows/libs/x64` and `native/build/windows-x64`.
-For an existing Debug output, update its copies too (including the historical
-`xemu_runtime.built.dll` alias). Close RetroHub before replacing loaded DLLs.
+For an existing Debug output, update its copy of `xemu_runtime.dll` too.
+Close RetroHub before replacing loaded DLLs.
 
 Verification must include clicking Play in the actual .NET app. A standalone
 native host alone does not reproduce the UCRT host-dependent failure.

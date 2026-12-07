@@ -23,6 +23,31 @@ public class UnifiedGamesTests
         Assert.Contains(c.UnifiedLibrary(),g=>g.SystemName=="ps2");
     }
     [Fact]
+    public void BrowseCardsPreferInstalledVersionsAndKeepVersionSpecificSaves()
+    {
+        using var c = Catalog.Open(":memory:", "local", "Handheld");
+        var installed = c.AddLocalGame("Example (USA)", "gamecube", Hash, 100);
+        var otherConsole = c.AddLocalGame("Example", "ps2", new string('c', 64), 200);
+        c.UpsertPeer("pc", "pc.tailcat", 1234, "reached");
+        c.ApplyRemote(new() { DeviceId = "pc", Games = [new() { Id = "europe", Title = "Example (Europe)",
+            System = "gcm", Sha256 = Other, Size = 120 }] }, _ => false);
+        c.AddSnapshot("save-usa", installed, Hash, "local", null, DateTimeOffset.UtcNow);
+        c.AddSnapshot("save-europe", "europe", Other, "pc", null, DateTimeOffset.UtcNow);
+
+        var library = c.BrowseLibrary(["europe", installed]);
+
+        Assert.Equal(2, library.Games.Count);
+        Assert.Equal(installed, library.Aliases["europe"]);
+        Assert.Equal(otherConsole, library.Aliases[otherConsole]);
+        Assert.Equal([installed, "europe"], library.Versions[installed].Select(version => version.Game.Id));
+        Assert.Equal("save-usa", Assert.Single(c.UnifiedSnapshots(installed)).Id);
+        Assert.Equal("save-europe", Assert.Single(c.UnifiedSnapshots("europe")).Id);
+        Assert.Equal(3, c.Library().Count);
+
+        c.MarkGameDownloaded("europe");
+        Assert.Equal("europe", c.BrowseLibrary(["europe", installed]).Aliases[installed]);
+    }
+    [Fact]
     public void OnlyAdvertisedLocalCopiesAreConfirmedAndRemovalClearsThem()
     {
         using var c=Catalog.Open(":memory:","local","Handheld");

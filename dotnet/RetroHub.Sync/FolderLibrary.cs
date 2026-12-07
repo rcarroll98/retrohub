@@ -289,6 +289,11 @@ public static class FolderLibrary
             || extension.Equals(".wad", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".gba", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".pbp", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".wua", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".wud", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".wux", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".rpx", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".cdi", StringComparison.OrdinalIgnoreCase)
             || extension.Equals(".xiso", StringComparison.OrdinalIgnoreCase);
     }
 

@@ -28,6 +28,7 @@ static class GameControllerInput
     static bool _select;
     static readonly ControllerMenuChord StateChord = new();
     static readonly SectionTriggers SectionButtons = new();
+    static readonly SectionTriggers LibraryShoulders = new();
     static bool _stateTogether;
     static bool _stateAnyHeld;
     static bool _stickEngaged;
@@ -47,6 +48,7 @@ static class GameControllerInput
             _stateTogether=false; _stateAnyHeld=false; _stickEngaged=false; _heldDirection=0;
             StateChord.UpdateChord(false,false,false);
             SectionButtons.Reset();
+            LibraryShoulders.Reset();
         }
         else { Arm(); _timer?.Start(); }
     }
@@ -102,10 +104,12 @@ static class GameControllerInput
             _select = false;
             _stickEngaged = false;
             SectionButtons.Reset();
+            LibraryShoulders.Reset();
             Publish(0, false);
             return;
         }
         _presented = true;
+        ControllerNavigation.SwitchLibraryView(LibraryShoulders, sample.Source);
         int section = SectionButtons.Update(sample.Source.LeftTrigger, sample.Source.RightTrigger, ControllerNavigation.CanChangeSection());
         if (section != 0) ControllerNavigation.ChangeSection(section);
         PresentGuest(StateChord.Consuming ? sample.Source with { Start = false, Back = false } : sample.Source, held: true);
@@ -395,6 +399,8 @@ static class GameControllerInput
             PspPadMap.Present(PspPadMap.Map(source, panel));
         else if (engine == EmulatorEngine.Dolphin)
             GameCubePadMap.Present(held ? GameCubePadMap.Map(source, panel) : GameCubePadMap.Disconnected());
+        else if (engine is { } linked && EmulatorChoice.UsesLibretro(linked))
+            EmulatorSession.PresentLibretroPad(linked, held && !panel ? source : default);
         else if (engine is EmulatorEngine.Pcsx2 or EmulatorEngine.ArmsX2)
             Ps2PadMap.Present(held ? source : default, panel);
     }

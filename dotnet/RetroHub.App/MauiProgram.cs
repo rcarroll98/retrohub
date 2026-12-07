@@ -13,6 +13,12 @@ public static class MauiProgram
 {
     public static MauiApp CreateMauiApp()
     {
+#if RETROHUB_XENDROID
+        RetroHub.Sync.EmulatorChoice.Xbox360CoreLinked = true;
+#elif WINDOWS
+        RetroHub.Sync.EmulatorChoice.Xbox360CoreLinked =
+            File.Exists(Path.Combine(AppContext.BaseDirectory, "xbox360", "xenia_canary.exe"));
+#endif
         Chrome.Configure();
         ButtonHandler.Mapper.AppendToMapping("RetroHubPlainButton", (handler, _) =>
         {
