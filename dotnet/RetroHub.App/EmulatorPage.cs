@@ -10,6 +10,8 @@ public class EmulatorPage : ContentPage
 #endif
 #if ANDROID
     private Android.Content.PM.ScreenOrientation? _orientationBeforeWiiU;
+    private Color? _navigationBackgroundBeforeWiiU;
+    private NavigationPage? _wiiuFullscreenNavigation;
 #endif
     private readonly AppState _state;
     private readonly LibraryEntry _game;
@@ -513,7 +515,7 @@ public class EmulatorPage : ContentPage
         if (_engine == EmulatorEngine.Cemu && Microsoft.Maui.ApplicationModel.Platform.CurrentActivity is { } activity)
         {
             _orientationBeforeWiiU ??= activity.RequestedOrientation;
-            activity.RequestedOrientation = Android.Content.PM.ScreenOrientation.Landscape;
+            activity.RequestedOrientation = Android.Content.PM.ScreenOrientation.SensorLandscape;
         }
 #endif
         SetFullscreen(true);
@@ -716,6 +718,27 @@ public class EmulatorPage : ContentPage
         NavigationPage.SetHasNavigationBar(this, !enabled);
         SafeAreaEdges = enabled ? SafeAreaEdges.None : _safeAreaEdges;
         BackgroundColor = enabled ? Colors.Black : Palette.Background;
+#if ANDROID
+        if (_engine == EmulatorEngine.Cemu)
+        {
+            if (Content is Grid playView)
+            {
+                playView.SafeAreaEdges = enabled ? SafeAreaEdges.None : SafeAreaEdges.Default;
+                playView.BackgroundColor = BackgroundColor;
+            }
+            if (enabled && Window?.Page is NavigationPage navigation)
+            {
+                _wiiuFullscreenNavigation = navigation;
+                _navigationBackgroundBeforeWiiU = navigation.BackgroundColor;
+                navigation.BackgroundColor = Colors.Black;
+            }
+            else if (_wiiuFullscreenNavigation is { } fullscreenNavigation)
+            {
+                fullscreenNavigation.BackgroundColor = _navigationBackgroundBeforeWiiU;
+                _wiiuFullscreenNavigation = null;
+            }
+        }
+#endif
         _surface.HorizontalOptions = LayoutOptions.Fill;
         _surface.VerticalOptions = LayoutOptions.Fill;
         if (enabled)
@@ -809,6 +832,8 @@ public class EmulatorPage : ContentPage
             return;
         if (Interlocked.Exchange(ref _starting, 1) == 1)
             return;
+        if (OperatingSystem.IsAndroid() && _engine == EmulatorEngine.Cemu)
+            SetFullscreen(true);
         _stateStatusVersion++;
         DismissOptions();
         var failed = false;

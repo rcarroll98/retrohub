@@ -70,7 +70,8 @@ Place `cemu_libretro.dll` and `retrohub_libretro.dll` in
 Place `libcemu_libretro.so` and `libretrohub_libretro.so` in
 `dotnet/RetroHub.App/Platforms/Android/libs/arm64-v8a` for Android ARM64.
 Point RetroHub's Wii U game folder at a local `.wua` or other supported dump.
-Android starts Wii U games in landscape. **Switch Wii U display** in the
+Android starts Wii U games in fullscreen and supports both landscape
+orientations. **Switch Wii U display** in the
 in-game options opens the GamePad screen for titles with touch controls.
 Tap the phone screen to use it and choose the same action to return to the TV
 picture. Close and reopen RetroHub before switching to another Wii U game
