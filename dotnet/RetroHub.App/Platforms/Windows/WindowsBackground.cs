@@ -41,7 +41,28 @@ internal sealed class WindowsBackground
         state.LibraryChanged += UpdateIcon;
         WindowsInstance.Attach(command => native.DispatcherQueue.TryEnqueue(() => { if(command=='X') _=QuitAsync(); else Show(); }));
         if (WindowsInstance.Background) native.DispatcherQueue.TryEnqueue(() => _=HideAsync());
+        else window.Activated += EnterInitialFullscreen;
+
+        void EnterInitialFullscreen(object? sender, EventArgs args)
+        {
+            window.Activated -= EnterInitialFullscreen;
+            native.DispatcherQueue.TryEnqueue(() => native.AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen));
+        }
     }
+    internal static bool IsForeground => _current is { } host && GetForegroundWindow() == host._hwnd;
+
+    internal static void ToggleFullscreen()
+    {
+        if (_current is not { } host) return;
+        var appWindow = host._native.AppWindow;
+        appWindow.SetPresenter(appWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen
+            ? AppWindowPresenterKind.Default
+            : AppWindowPresenterKind.FullScreen);
+    }
+
+    [DllImport("user32.dll")]
+    static extern nint GetForegroundWindow();
+
     void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (_exiting) return;
@@ -62,7 +83,11 @@ internal sealed class WindowsBackground
     void Show()
     {
         GameControllerInput.SetBackground(false);
-        _native.AppWindow.Show(); ShowWindow(_hwnd,9); _native.Activate(); SetForegroundWindow(_hwnd);
+        _native.AppWindow.Show();
+        ShowWindow(_hwnd, 9);
+        _native.AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
+        _native.Activate();
+        SetForegroundWindow(_hwnd);
     }
     async Task QuitAsync()
     {

@@ -26,6 +26,7 @@ static class GameControllerInput
     static bool _east;
     static bool _guide;
     static bool _select;
+    static bool _librarySelectPending;
     static readonly ControllerMenuChord StateChord = new();
     static readonly SectionTriggers SectionButtons = new();
     static readonly SectionTriggers LibraryShoulders = new();
@@ -45,6 +46,7 @@ static class GameControllerInput
         if(background)
         {
             _timer?.Stop(); _south=false; _east=false; _guide=false;
+            _select = _librarySelectPending = false;
             _stateTogether=false; _stateAnyHeld=false; _stickEngaged=false; _heldDirection=0;
             StateChord.UpdateChord(false,false,false);
             SectionButtons.Reset();
@@ -89,8 +91,15 @@ static class GameControllerInput
     static void Tick()
     {
         var sample = Read();
-        if (StateChord.UpdateChord(_stateTogether, _stateAnyHeld, ControllerNavigation.CanSavePlayState()))
-            ControllerNavigation.OpenPlayOptions();
+        var playing = ControllerNavigation.CanSavePlayState();
+        var library = WindowsBackground.IsForeground && ControllerNavigation.CanToggleLibraryFullscreen();
+        if (StateChord.UpdateChord(_stateTogether, _stateAnyHeld, playing || library))
+        {
+            if (playing)
+                ControllerNavigation.OpenPlayOptions();
+            else
+                WindowsBackground.ToggleFullscreen();
+        }
         if (!sample.Connected)
         {
             if (_presented)
@@ -101,7 +110,7 @@ static class GameControllerInput
             _south = false;
             _east = false;
             _guide = false;
-            _select = false;
+            _select = _librarySelectPending = false;
             _stickEngaged = false;
             SectionButtons.Reset();
             LibraryShoulders.Reset();
@@ -124,7 +133,28 @@ static class GameControllerInput
                 ControllerNavigation.Back();
         });
         Edge(ref _guide, sample.Guide, () => ControllerNavigation.TogglePlayOptions());
-        Edge(ref _select, sample.Source.Back, () => ControllerNavigation.ToggleAppOptions());
+        if (StateChord.Consuming)
+        {
+            _librarySelectPending = false;
+            _select = sample.Source.Back;
+        }
+        else if (library)
+        {
+            // Wait for View to be released so pressing it first can still form the chord.
+            if (sample.Source.Back && !_select)
+                _librarySelectPending = true;
+            if (!sample.Source.Back && _librarySelectPending)
+            {
+                _librarySelectPending = false;
+                ControllerNavigation.ToggleAppOptions();
+            }
+            _select = sample.Source.Back;
+        }
+        else
+        {
+            _librarySelectPending = false;
+            Edge(ref _select, sample.Source.Back, () => ControllerNavigation.ToggleAppOptions());
+        }
         Steer(sample.Source);
         Repeat();
     }

@@ -30,6 +30,10 @@ Uninstall removes the program and its startup entry while preserving the user's
 catalog, saves, pairing credentials, and ROMs. Exit RetroHub from its tray menu
 before upgrading or uninstalling; Setup checks its running-instance mutex.
 
+RetroHub opens the main window in fullscreen. In the Library, press the
+controller's **View (Select)** and **Menu** buttons together to return to a
+window and reveal its Close button. Press them together again to go fullscreen.
+
 ## Rebuild
 
 Install Inno Setup 7 and obtain Microsoft's signed x64 Visual C++ redistributable:

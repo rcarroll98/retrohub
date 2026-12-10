@@ -295,6 +295,9 @@ public static class ControllerNavigation
         && _navigation.Navigation.ModalStack.Count == 0
         && VisiblePage() is HomePage or ConsolesPage or PeersPage;
 
+    internal static bool CanToggleLibraryFullscreen() =>
+        CanChangeSection() && VisiblePage() is HomePage { IsDiscover: false };
+
     public static void ChangeSection(int direction)
     {
         if (direction == 0 || !CanChangeSection()) return;
