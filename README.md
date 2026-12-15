@@ -16,6 +16,7 @@ save synchronization, and an offline game-discovery catalog.
 - Paired-device transfers for games, supported saves, catalog metadata, and artwork.
 - Offline Wikipedia import and optional local-model collections with source evidence.
 - Emulator settings with separate advanced controls.
+- [Automatic per-game settings](native/EMULATOR_SETTINGS.md#automatic-title-settings) for supported cores, with local overrides.
 
 RetroHub runs on Windows, Android, macOS, and Steam Deck. Windows and Android
 builds have been used on a PC, RG Slide, and Samsung tablet; the project owner

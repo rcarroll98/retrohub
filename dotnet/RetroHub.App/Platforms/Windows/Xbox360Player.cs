@@ -51,6 +51,10 @@ sealed class Xbox360Player : IDisposable
         start.ArgumentList.Add("--discord=false");
         start.ArgumentList.Add("--hid=any");
         start.ArgumentList.Add("--keyboard_mode=1");
+        start.ArgumentList.Add("--retrohub_profile_database=" +
+            Path.Combine(AppContext.BaseDirectory, "xbox360", "profiles", "game-settings.toml"));
+        if (XboxDisc.ReadXbox360TitleId(game) is uint titleId)
+            start.ArgumentList.Add("--retrohub_startup_title=" + titleId.ToString("X8", CultureInfo.InvariantCulture));
         start.ArgumentList.Add(game);
         try
         {

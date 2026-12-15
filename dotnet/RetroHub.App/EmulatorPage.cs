@@ -905,6 +905,15 @@ public class EmulatorPage : ContentPage
                 if (system == LibrarySystem.XboxBios)
                     SystemFolders.ScopeXboxMachineFolder();
             }
+            if (_engine == EmulatorEngine.Cemu)
+            {
+                try { await Task.Run(() => CemuGameProfiles.Prepare(bios, saveDirectory, directAndroid: false)); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    System.Diagnostics.Trace.TraceWarning($"Could not install the default Wii U game profiles: {e.Message}");
+                }
+                if (_pageGone || _leaving == 1) return;
+            }
             _status.Text = "Starting.";
             if (_engine == EmulatorEngine.Xbox)
             {

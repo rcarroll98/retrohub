@@ -27,7 +27,12 @@ public class MainActivity : MauiAppCompatActivity
         using var states = new AndroidXbox360States(state, gameId, game, resumeLatest);
         intent.PutExtra("stateHost", states.Endpoint);
         _xbox360 = pending;
-        try { StartActivityForResult(intent, Xbox360Request); }
+        try
+        {
+            var title = await Task.Run(() => ReadXbox360Title(game));
+            if (title is uint id) intent.PutExtra("titleId", id.ToString("X8"));
+            StartActivityForResult(intent, Xbox360Request);
+        }
         catch { _xbox360 = null; throw; }
         var result = await pending.Task;
         if (result.CleanStop) await states.SyncNormalSaveOnExitAsync();
@@ -39,6 +44,23 @@ public class MainActivity : MauiAppCompatActivity
     }
 
 #if RETROHUB_XENDROID
+    static uint? ReadXbox360Title(string game)
+    {
+        if (!game.StartsWith("content://", StringComparison.OrdinalIgnoreCase))
+            return RetroHub.Sync.XboxDisc.ReadXbox360TitleId(game);
+        try
+        {
+            using var file = AndroidGameLibrary.Open(game, 8192);
+            return RetroHub.Sync.XboxDisc.ReadXbox360TitleId(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
+            or Java.IO.IOException or Java.Lang.RuntimeException)
+        {
+            Android.Util.Log.Info("RetroHubXbox360", $"Could not read the title header: {ex.Message}");
+            return null;
+        }
+    }
+
     private static bool AndroidControllerInputHasGamepad() => InputDevice.GetDeviceIds()?
         .Any(id => InputDevice.GetDevice(id)?.SupportsSource(InputSourceType.Gamepad) == true) == true;
 #endif

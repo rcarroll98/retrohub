@@ -20,5 +20,6 @@
     <Using Include="System.Text.Json.Serialization" />
     <Using Include="Microsoft.Data.Sqlite" />
     <InternalsVisibleTo Include="RetroHub.Sync.Tests" />
+    <EmbeddedResource Include="Data/cemu-game-profiles.zip" LogicalName="RetroHub.Cemu.GameProfiles" />
   </ItemGroup>
 </Project>

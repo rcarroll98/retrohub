@@ -1,0 +1,1101 @@
+# Source: https://github.com/xenia-manager/optimized-settings/tree/97376120cce09e58635bc4ddca8afd1baa70921f
+
+# Operation Darkness
+["415407D2"."GPU"]
+"use_fuzzy_alpha_epsilon" = true
+
+# American Wasteland
+["415607D4"."GPU"]
+"clear_memory_page_state" = true
+
+# Call of Duty 3
+["415607E1"."GPU"]
+"framerate_limit" = 120
+"readback_resolve" = "fast"
+
+# Blur
+["41560845"."GPU"]
+"framerate_limit" = 120
+"readback_resolve" = "fast"
+
+# Bakugan - Battle Brawlers
+["41560857"."GPU"]
+"readback_resolve" = "fast"
+"use_fuzzy_alpha_epsilon" = true
+
+# Chaotic - Shadow Warriors
+["4156085A"."GPU"]
+"vsync" = false
+
+# NASCAR 2011
+["41560893"."GPU"]
+"clear_memory_page_state" = true
+"readback_resolve" = "full"
+
+# Goldeneye: 007 Reloaded
+["415608AF"."GPU"]
+"occlusion_query" = "fast-alt"
+
+# The Amazing Spider-Man
+["415608B5"."GPU"]
+"occlusion_query" = "strict"
+"occlusion_query_full_counters" = true
+"render_target_path_d3d12" = "rov"
+
+# NASCAR The Game - Inside Line
+["415608D2"."GPU"]
+"clear_memory_page_state" = true
+"readback_resolve" = "full"
+
+# Teenage Mutant Ninja Turtles 2013
+["415608FD"."Memory"]
+"protect_zero" = false
+
+# The Amazing Spider-Man 2
+["41560905"."GPU"]
+"occlusion_query" = "strict"
+"occlusion_query_full_counters" = true
+"render_target_path_d3d12" = "rov"
+
+# GoldenEye 007 - Reloaded
+["415688D0"."GPU"]
+"occlusion_query" = "fast-alt"
+
+# Mobile Suit Gundam Operation Troy
+["424107D6"."GPU"]
+"render_target_path_d3d12" = "rov"
+
+# Culdcept SAGA
+["424107DD"."GPU"]
+"use_fuzzy_alpha_epsilon" = true
+
+# Jumper
+["425407D1"."Memory"]
+"scribble_heap" = true
+
+# Disney Epic Mickey 2: The Power of Two
+["42560816"."GPU"]
+"occlusion_query" = "fake"
+"occlusion_query_querybatch_range" = 8
+
+# Dead Rising
+["434307D2"."GPU"]
+"clear_memory_page_state" = true
+"render_target_path_d3d12" = "rov"
+
+# Dark Void
+["434307E0"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Damnation
+["434D0806"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# DiRT 2
+["434D0819"."APU"]
+"use_dedicated_xma_thread" = false
+"xma_decoder" = "old"
+["434D0819"."GPU"]
+"readback_resolve" = "full"
+
+# Bodycount
+["434D0839"."GPU"]
+"occlusion_query_fake_lower_threshold" = 1
+
+# Ben 10 - Vilgax Attacks
+["445007F1"."GPU"]
+"clear_memory_page_state" = true
+
+# Tiger Woods PGA Tour 06
+["454107D6"."GPU"]
+"readback_resolve" = "full"
+
+# Need for Speed: Carbon
+["454107EC"."APU"]
+"apu" = "sdl"
+["454107EC"."GPU"]
+"framerate_limit" = 120
+
+# NBA LIVE 07
+["454107F1"."GPU"]
+"clear_memory_page_state" = true
+
+# NCAA March Madness 07
+["454107F2"."GPU"]
+"clear_memory_page_state" = true
+"framerate_limit" = 120
+"readback_resolve" = "full"
+
+# Medal of Honor Airborne
+["454107F6"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# NBA Street Homecourt
+["454107F7"."GPU"]
+"gpu" = "vulkan"
+"render_target_path_vulkan" = "fsi"
+
+# Army of Two
+["454107F8"."GPU"]
+"clear_memory_page_state" = true
+"readback_resolve" = "fast"
+
+# The Orange Box
+["4541080F"."GPU"]
+"occlusion_query_fake_lower_threshold" = -1
+"readback_resolve" = "fast"
+
+# skate.
+["45410813"."GPU"]
+"vsync" = false
+
+# NHL 08
+["45410820"."GPU"]
+"framerate_limit" = 120
+"readback_resolve" = "full"
+
+# Tiger Woods PGA Tour 08
+["45410821"."GPU"]
+"readback_resolve" = "full"
+"vsync" = false
+
+# NBA LIVE 08
+["4541082B"."GPU"]
+"clear_memory_page_state" = true
+
+# Left 4 Dead
+["45410830"."GPU"]
+"readback_resolve" = "full"
+["45410830"."GPU"."Debug"]
+"gamma_render_target_as_unorm16" = false
+
+# FIFA Street 3
+["4541083B"."GPU"]
+"gpu" = "vulkan"
+"vsync" = false
+
+# UEFA Euro 2008
+["4541083F"."GPU"]
+"clear_memory_page_state" = true
+"readback_resolve" = "fast"
+
+# NASCAR 09
+["45410845"."GPU"]
+"readback_resolve" = "full"
+
+# Mirror's Edge
+["45410850"."GPU"]
+"occlusion_query" = "strict"
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Dead Space
+["45410857"."GPU"]
+"framerate_limit" = 120
+
+# The Godfather II
+["45410866"."GPU"]
+"occlusion_query" = "fake"
+
+# Tiger Woods PGA Tour 09
+["45410870"."GPU"]
+"readback_resolve" = "full"
+"vsync" = false
+
+# NHL 09
+["45410872"."GPU"]
+"clear_memory_page_state" = true
+"framerate_limit" = 120
+"readback_resolve" = "full"
+
+# Skate 2
+["4541087F"."GPU"]
+"vsync" = false
+
+# The Saboteur
+["4541088F"."GPU"]
+"readback_resolve" = "fast"
+
+# NHL 10
+["454108BA"."GPU"]
+"clear_memory_page_state" = true
+"framerate_limit" = 120
+"readback_resolve" = "full"
+
+# Mass Effect 2
+["454108CE"."GPU"]
+"occlusion_query" = "strict"
+"render_target_path_d3d12" = "rov"
+"window_offset_in_edram" = false
+
+# Left 4 Dead 2
+["454108D4"."GPU"]
+"readback_resolve" = "fast"
+
+# Army of Two - The 40th Day
+["454108D8"."GPU"]
+"framerate_limit" = 120
+
+# Dead Space 2
+["454108DF"."GPU"]
+"framerate_limit" = 120
+
+# Skate 3
+["454108E6"."GPU"]
+"readback_resolve" = "full"
+"vsync" = false
+["454108E6"."General"]
+"controller_hotkeys" = true
+
+# NHL 11
+["454108FD"."CPU"]
+"disassemble_functions" = true
+["454108FD"."GPU"]
+"clear_memory_page_state" = true
+"framerate_limit" = 120
+"readback_resolve" = "full"
+["454108FD"."Memory"]
+"protect_zero" = false
+
+# Portal 2
+["45410912"."GPU"]
+"readback_resolve" = "full"
+["45410912"."GPU"."Debug"]
+"gamma_render_target_as_unorm16" = false
+
+# Fight Night Champion
+["45410915"."GPU"]
+"clear_memory_page_state" = true
+"readback_resolve" = "full"
+"vsync" = false
+["45410915"."Storage"]
+"mount_scratch" = true
+
+# NBA ELITE 11
+["45410919"."Storage"]
+"mount_cache" = false
+
+# Mass Effect 3
+["4541095D"."GPU"]
+"depth_bias_shader_offset" = true
+"occlusion_query" = "strict"
+
+# NHL 12
+["45410964"."GPU"]
+"clear_memory_page_state" = true
+"framerate_limit" = 120
+"readback_resolve" = "full"
+
+# SSX
+["4541096D"."CPU"]
+"disassemble_functions" = true
+["4541096D"."GPU"]
+"readback_resolve" = "full"
+["4541096D"."Memory"]
+"protect_zero" = false
+
+# FUSE
+["4541096E"."GPU"]
+"occlusion_query" = "fake"
+"occlusion_query_fake_lower_threshold" = 0
+"occlusion_query_fake_upper_threshold" = 0
+"readback_resolve" = "full"
+
+# Fifa Street
+["4541097B"."GPU"]
+"readback_resolve" = "full"
+"vsync" = false
+
+# Dead Space 3
+["4541099D"."GPU"]
+"framerate_limit" = 120
+
+# NCAA Football 14
+["454109B6"."GPU"]
+"readback_resolve" = "full"
+
+# NHL 14
+["454109BE"."GPU"]
+"framerate_limit" = 120
+"readback_resolve" = "full"
+
+# Madden NFL 25
+["454109C1"."GPU"]
+"readback_resolve" = "full"
+
+# NHL Legacy Edition
+["454109EC"."GPU"]
+"framerate_limit" = 120
+"readback_resolve" = "full"
+
+# Backbreaker
+["464F07DA"."GPU"]
+"readback_resolve" = "fast"
+
+# Armored Core 4
+["465307D6"."GPU"]
+"readback_resolve" = "full"
+"vsync" = false
+["465307D6"."General"]
+"controller_hotkeys" = true
+["465307D6"."Memory"]
+"protect_zero" = false
+
+# Tenchu Z
+["465307D7"."GPU"]
+"clear_memory_page_state" = true
+"use_fuzzy_alpha_epsilon" = true
+["465307D7"."General"]
+"time_scalar" = 4
+["465307D7"."Memory"]
+"protect_zero" = false
+
+# Legendary
+["475007D3"."GPU"]
+"occlusion_query" = "strict"
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Section 8
+["475007D4"."GPU"]
+"occlusion_query" = "strict"
+
+# Assault on Dark Athena
+["494707EE"."GPU"]
+"force_depth_clamp" = true
+"occlusion_query" = "fast-alt"
+"readback_resolve" = "fast"
+
+# El Shaddai Ascension of the Metatron
+["494F07D1"."GPU"]
+"vsync" = false
+
+# Metro Last Light
+["4B4D07F5"."GPU"]
+"gpu" = "vulkan"
+
+# Saw
+["4B4E0802"."GPU"]
+"clear_memory_page_state" = true
+"framerate_limit" = 120
+
+# Ninety-Nine Nights 2
+["4B4E0810"."GPU"]
+"render_target_path_d3d12" = "rov"
+
+# NeverDead
+["4B4E081F"."GPU"]
+"render_target_path_d3d12" = "rov"
+
+# Saw 2 - Flesh & Blood
+["4B4E0822"."GPU"]
+"framerate_limit" = 120
+
+# Silent Hill - Downpour
+["4B4E0823"."GPU"]
+"render_target_path_d3d12" = "rov"
+
+# Metal Gear Solid HD Collection
+["4B4E0840"."GPU"]
+"readback_resolve" = "full"
+["4B4E0840"."General"]
+"controller_hotkeys" = true
+
+# Metal Gear Solid V: Ground Zeroes
+["4B4E085C"."GPU"]
+"framerate_limit" = 120
+"gpu" = "vulkan"
+"readback_resolve" = "fast"
+
+# Metal Gear Solid V: The Phantom Pain
+["4B4E085E"."GPU"]
+"framerate_limit" = 120
+"gpu" = "vulkan"
+"readback_resolve" = "fast"
+
+# Fatal Inertia
+["4B4F07D7"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Dynasty Warriors Strikeforce
+["4B4F07FA"."CPU"]
+"break_on_unimplemented_instructions" = false
+["4B4F07FA"."GPU"]
+"render_target_path_d3d12" = "rtv"
+["4B4F07FA"."Memory"]
+"protect_zero" = false
+
+# Fracture
+["4C4107D4"."GPU"]
+"render_target_path_d3d12" = "rov"
+
+# Project Gotham Racing 3
+["4D5307D1"."GPU"]
+"vsync" = false
+
+# Kameo: Elements of Power
+["4D5307D2"."GPU"]
+"occlusion_query" = "strict"
+
+# Perfect Dark Zero
+["4D5307D3"."GPU"]
+"depth_bias_shader_offset" = true
+"framerate_limit" = 120
+
+# Gears of War
+["4D5307D5"."GPU"]
+"depth_bias_shader_offset" = true
+"vsync" = false
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Ninety-Nine Nights
+["4D5307DB"."GPU"]
+"clear_memory_page_state" = true
+
+# Crackdown
+["4D5307DC"."GPU"]
+"readback_resolve" = "full"
+["4D5307DC"."General"]
+"controller_hotkeys" = true
+
+# Too Human
+["4D5307DE"."GPU"]
+"occlusion_query" = "fast-alt"
+
+# Blue Dragon
+["4D5307DF"."GPU"]
+"clear_memory_page_state" = true
+
+# Halo 3
+["4D5307E6"."GPU"]
+"depth_bias_shader_offset" = true
+"readback_resolve" = "full"
+
+# Mass Effect
+["4D5307E8"."GPU"]
+"depth_bias_shader_offset" = true
+"occlusion_query" = "strict"
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Forza Motorsport 2
+["4D5307EA"."GPU"]
+"vsync" = false
+
+# Banjo Kazooie - Nuts & Bolts
+["4D5307ED"."GPU"]
+"vsync" = false
+
+# Fable 2
+["4D5307F1"."GPU"]
+"clear_memory_page_state" = true
+"readback_resolve" = "full"
+["4D5307F1"."General"]
+"controller_hotkeys" = true
+
+# Project Gotham Racing 4
+["4D5307F9"."GPU"]
+"render_target_path_d3d12" = "rov"
+"vsync" = false
+
+# Lost Odyssey
+["4D5307FA"."GPU"]
+"depth_bias_shader_offset" = true
+"draw_resolution_scale_threshold" = 360
+["4D5307FA"."Storage"]
+"mount_scratch" = true
+
+# Gears of War 2
+["4D53082D"."GPU"]
+"draw_resolution_scale_threshold" = 360
+"vsync" = false
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+["4D53082D"."Kernel"]
+"cl" = "-NoStartupMovies"
+
+# Forza Motorsport 3
+["4D53084D"."GPU"]
+"readback_resolve" = "full"
+"vsync" = false
+
+# Halo Reach
+["4D53085B"."GPU"]
+"readback_resolve" = "fast"
+["4D53085B"."General"]
+"controller_hotkeys" = true
+
+# Viva Piñata - Trouble in Paradise
+["4D53085F"."GPU"]
+"readback_resolve" = "full"
+["4D53085F"."General"]
+"controller_hotkeys" = true
+
+# Halo 3 ODST
+["4D530877"."GPU"]
+"depth_bias_shader_offset" = true
+"readback_resolve" = "fast"
+
+# Gears of War 3
+["4D5308AB"."GPU"]
+"draw_resolution_scale_threshold" = 360
+"vsync" = false
+["4D5308AB"."Kernel"]
+"cl" = "-NoStartupMovies"
+["4D5308AB"."Memory"]
+"protect_zero" = false
+
+# Forza Motorsport 4
+["4D530910"."GPU"]
+"readback_resolve" = "full"
+"vsync" = false
+
+# Halo 4
+["4D530919"."GPU"]
+"readback_resolve" = "fast"
+
+# Halo Combat Evolved Anniversary
+["4D5309B1"."GPU"]
+"readback_resolve" = "full"
+
+# Forza Horizon
+["4D5309C9"."GPU"]
+"clear_memory_page_state" = true
+"framerate_limit" = 120
+"readback_resolve" = "full"
+"vsync" = false
+["4D5309C9"."General"]
+"controller_hotkeys" = true
+
+# Gears of War - Judgement
+["4D530A26"."GPU"]
+"draw_resolution_scale_threshold" = 360
+"occlusion_query" = "strict"
+"readback_resolve" = "fast"
+"vsync" = false
+
+# Forza Horizon 2
+["4D530AA4"."GPU"]
+"readback_resolve" = "full"
+"vsync" = false
+["4D530AA4"."General"]
+"controller_hotkeys" = true
+
+# Unreal Tournament III
+["4D5707DB"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Ace Combat 6
+["4E4D07D1"."GPU"]
+"framerate_limit" = 120
+"vsync" = false
+["4E4D07D1"."HACKS"]
+"ac6_ground_fix" = true
+
+# Ridge Racer 6
+["4E4D07D3"."GPU"]
+"clear_memory_page_state" = true
+"use_fuzzy_alpha_epsilon" = true
+
+# Eternal Sonata
+["4E4D07E4"."GPU"]
+"clear_memory_page_state" = true
+"readback_resolve" = "full"
+["4E4D07E4"."General"]
+"controller_hotkeys" = true
+
+# Dynasty Warriors Gundam 2
+["4E4D0800"."GPU"]
+"clear_memory_page_state" = true
+
+# Magna Carta 2
+["4E4D080B"."GPU"]
+"clear_memory_page_state" = true
+
+# Dynasty Warriors Gundam 3
+["4E4D0834"."GPU"]
+"clear_memory_page_state" = true
+
+# Armored Core V
+["4E4D084F"."GPU"]
+"readback_resolve" = "full"
+"vsync" = false
+["4E4D084F"."General"]
+"controller_hotkeys" = true
+["4E4D084F"."Memory"]
+"protect_zero" = false
+
+# Tekken Tag Tournament 2
+["4E4D0859"."GPU"]
+"framerate_limit" = 120
+"readback_resolve" = "full"
+["4E4D0859"."General"]
+"time_scalar" = 4
+["4E4D0859"."Memory"]
+"protect_zero" = false
+
+# Star Trek
+["4E4D085B"."GPU"]
+"occlusion_query" = "strict"
+
+# Armored Core - Verdict Day
+["4E4D0864"."GPU"]
+"readback_resolve" = "full"
+"vsync" = false
+["4E4D0864"."General"]
+"controller_hotkeys" = true
+["4E4D0864"."Memory"]
+"protect_zero" = false
+
+# NASCAR 15 Victory Edition
+["4F4807D1"."GPU"]
+"readback_resolve" = "full"
+
+# Tomb Raider: Legend
+["534307D4"."APU"]
+"use_dedicated_xma_thread" = false
+["534307D4"."GPU"]
+"framerate_limit" = 120
+
+# Just Cause 2
+["534307E7"."GPU"]
+"gpu" = "vulkan"
+
+# Tomb Raider: Anniversary
+["534307EA"."APU"]
+"use_dedicated_xma_thread" = false
+["534307EA"."GPU"]
+"framerate_limit" = 120
+
+# Tomb Raider: Underworld
+["534307EC"."APU"]
+"use_dedicated_xma_thread" = false
+["534307EC"."GPU"]
+"framerate_limit" = 120
+"render_target_path_d3d12" = "rov"
+["534307EC"."Memory"]
+"protect_zero" = false
+
+# Batman Arkham Asylum GOTY
+["5343080B"."GPU"]
+"async_shader_compilation" = false
+"occlusion_query" = "strict"
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Chromehounds
+["534507D4"."GPU"]
+"readback_resolve" = "full"
+
+# SEGA Superstars Tennis
+["534507F5"."GPU"]
+"clear_memory_page_state" = true
+
+# Batman Arkham Asylum
+["534507F6"."GPU"]
+"async_shader_compilation" = false
+"occlusion_query" = "strict"
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Sonic Unleashed
+["53450812"."GPU"]
+"clear_memory_page_state" = true
+"gpu" = "vulkan"
+
+# Aliens vs Predator
+["5345082A"."GPU"]
+"render_target_path_d3d12" = "rov"
+
+# Planet 51
+["5345082B"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Thor God of Thunder
+["53450845"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Sonic Free Riders
+["5345084D"."Memory"]
+"protect_zero" = false
+
+# The Last Remnant
+["535107DA"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Dead or Alive 4
+["544307D1"."GPU"]
+"clear_memory_page_state" = true
+"framerate_limit" = 120
+["544307D1"."Memory"]
+"protect_zero" = false
+
+# Ninja Gaiden 2
+["544307D5"."GPU"]
+"clear_memory_page_state" = true
+
+# Quantum Theory
+["544307DC"."GPU"]
+"use_fuzzy_alpha_epsilon" = true
+
+# Saints Row
+["545107D1"."D3D12"]
+"d3d12_submit_on_primary_buffer_end" = false
+["545107D1"."GPU"]
+"occlusion_query" = "fast-alt"
+["545107D1"."Memory"]
+"protect_zero" = false
+
+# Saints Row 2
+["545107FC"."GPU"]
+"occlusion_query" = "fast-alt"
+["545107FC"."Memory"]
+"protect_zero" = false
+
+# Red Faction Guerrilla
+["5451080D"."GPU"]
+"occlusion_query" = "strict"
+"vsync" = false
+
+# 50 Cent - Blood on the Sand
+["5451083B"."GPU"]
+"depth_bias_shader_offset" = true
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Metro 2033
+["54510842"."GPU"]
+"occlusion_query" = "strict"
+
+# Homefront
+["54510846"."GPU"]
+"occlusion_query" = "strict"
+
+# MX vs. ATX Alive
+["5451087B"."GPU"]
+"occlusion_query_fake_lower_threshold" = -1
+"readback_resolve" = "full"
+"vsync" = false
+
+# UFC Undisputed 3
+["5451087D"."GPU"]
+"clear_memory_page_state" = true
+"readback_resolve" = "full"
+
+# WWE '12
+["54510890"."GPU"]
+"gpu" = "vulkan"
+["54510890"."Memory"]
+"ignore_offset_for_ranged_allocations" = true
+
+# WWE '13
+["545108B4"."Memory"]
+"ignore_offset_for_ranged_allocations" = true
+
+# The Darkness
+["545407EE"."GPU"]
+"vsync" = false
+
+# Grand Theft Auto IV
+["545407F2"."GPU"]
+"gpu" = "vulkan"
+
+# Midnight Club Los Angeles
+["545407F8"."GPU"]
+"readback_resolve" = "fast"
+["545407F8"."General"]
+"controller_hotkeys" = true
+
+# Red Dead Redemption
+["5454082B"."GPU"]
+"framerate_limit" = 120
+"occlusion_query" = "fast"
+["5454082B"."Memory"]
+"protect_zero" = false
+
+# Civilization Revolution
+["54540845"."GPU"]
+"clear_memory_page_state" = true
+"framerate_limit" = 120
+["54540845"."Memory"]
+"protect_zero" = false
+
+# Max Payne 3
+["5454086B"."GPU"]
+"readback_resolve" = "fast"
+
+# WWE 2K14
+["545408B2"."GPU"]
+"gpu" = "vulkan"
+"readback_resolve" = "fast"
+["545408B2"."Memory"]
+"ignore_offset_for_ranged_allocations" = true
+
+# Assassin's Creed
+["555307D4"."GPU"]
+"occlusion_query" = "strict"
+
+# Tom Clancy's Splinter Cell Double Agent
+["555307D7"."GPU"]
+"framerate_limit" = 120
+["555307D7"."Memory"]
+"protect_zero" = false
+
+# Naruto - Rise Of A Ninja
+["555307E5"."GPU"]
+"clear_memory_page_state" = true
+
+# Brothers in Arms - Hell's Highway
+["555307EA"."GPU"]
+"render_target_path_d3d12" = "rov"
+"vsync" = false
+
+# Tom Clancy's Ghost Recon: Advanced Warfighter 2
+["555307F0"."GPU"]
+"framerate_limit" = 120
+
+# America's Army True Soldiers
+["55530808"."GPU"]
+"vsync" = false
+
+# Tom Clancy’s Splinter Cell: Conviction
+["5553080B"."APU"]
+"xma_decoder" = "old"
+["5553080B"."CPU"]
+"break_on_unimplemented_instructions" = false
+["5553080B"."GPU"]
+"framerate_limit" = 120
+"readback_memexport" = true
+"render_target_path_d3d12" = "rov"
+
+# Lost - Via Domus
+["5553080F"."GPU"]
+"occlusion_query" = "fake"
+"occlusion_query_querybatch_range" = 8
+
+# Naruto - The Broken Bond
+["55530825"."GPU"]
+"clear_memory_page_state" = true
+"gpu_allow_invalid_upload_range" = true
+
+# Assassin's Creed II
+["5553083B"."GPU"]
+"occlusion_query" = "strict"
+
+# Child of Eden
+["5553084C"."GPU"]
+"clear_memory_page_state" = true
+
+# Assassin's Creed - Brotherhood
+["5553085D"."GPU"]
+"framerate_limit" = 120
+"occlusion_query" = "strict"
+
+# Assassin's Creed: Revelations
+["55530879"."GPU"]
+"framerate_limit" = 120
+"occlusion_query" = "strict"
+
+# Driver: San Francisco
+["5553087E"."GPU"]
+"framerate_limit" = 120
+
+# Far Cry 3
+["5553088C"."APU"]
+"xma_decoder" = "old"
+["5553088C"."GPU"]
+"framerate_limit" = 120
+"gpu_allow_invalid_upload_range" = true
+"occlusion_query" = "fast"
+["5553088C"."Memory"]
+"scribble_heap" = true
+"scribble_heap_value" = 255
+
+# Assassins Creed III
+["555308AE"."GPU"]
+"occlusion_query" = "strict"
+"vsync" = false
+["555308AE"."General"]
+"launch_module" = "scimitar_final.xex"
+
+# Tom Clancy's Splinter Cell: Blacklist
+["555308B6"."APU"]
+"xma_decoder" = "old"
+["555308B6"."GPU"]
+"framerate_limit" = 120
+"occlusion_query" = "strict"
+"readback_memexport" = true
+"readback_resolve" = "fast"
+
+# Assassins Creed IV Black Flag
+["555308C2"."GPU"]
+"framerate_limit" = 120
+"occlusion_query" = "strict"
+"readback_resolve" = "full"
+["555308C2"."General"]
+"launch_module" = "scimitar_final.xex"
+
+# Crash of the Titans
+["565507E4"."GPU"]
+"clear_memory_page_state" = true
+"vsync" = false
+
+# The Legend of Spyro - Dawn of the Dragon
+["565507F9"."GPU"]
+"clear_memory_page_state" = true
+
+# Crash - Mind over Mutant
+["565507FA"."GPU"]
+"clear_memory_page_state" = true
+"vsync" = false
+
+# Lollipop Chainsaw
+["565707D0"."GPU"]
+"depth_bias_shader_offset" = true
+"draw_resolution_scale_threshold" = 256
+"occlusion_query" = "strict"
+
+# Batman: Arkham City
+["57520802"."GPU"]
+"async_shader_compilation" = false
+"occlusion_query" = "strict"
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# PAC-MAN
+["58410811"."Content"]
+"license_mask" = 1
+
+# Ms PAC-MAN
+["58410837"."Content"]
+"license_mask" = 1
+
+# Undertow
+["58410873"."Content"]
+"license_mask" = 1
+["58410873"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Shadow Complex
+["584108F6"."Content"]
+"license_mask" = 1
+["584108F6"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Call of Duty Classic
+["58410957"."Memory"]
+"protect_zero" = false
+
+# Trials HD
+["5841095A"."GPU"]
+"draw_resolution_scale_threshold" = 512
+"readback_resolve" = "fast"
+
+# Portal - Still Alive
+["58410960"."CPU"]
+"break_on_unimplemented_instructions" = false
+["58410960"."GPU"]
+"clear_memory_page_state" = true
+"readback_resolve" = "fast"
+["58410960"."Kernel"]
+"cl" = "-dvd -game portal +fps_max 0"
+
+# Alien Breed Episode 1
+["58410964"."Content"]
+"license_mask" = 1
+["58410964"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Hydro Thunder Hurricane
+["5841096A"."GPU"]
+"readback_resolve" = "full"
+
+# Arkanoid Live
+["58410991"."Content"]
+"license_mask" = 1
+
+# Panzer General - Allied Assault
+["584109B4"."GPU"]
+"clear_memory_page_state" = true
+"readback_resolve" = "full"
+
+# Snoopy Flying Ace
+["584109B5"."GPU"]
+"render_target_path_d3d12" = "rov"
+
+# Alien Breed Episode 2
+["58410A22"."Content"]
+"license_mask" = 1
+["58410A22"."GPU"]
+"window_offset_in_edram" = false
+"xenos_sample_positions" = true
+
+# Alien Breed Episode 3
+["58410AA3"."Content"]
+"license_mask" = 1
+
+# Backbreaker - Vengeance
+["58410B39"."GPU"]
+"readback_resolve" = "fast"
+
+# I Am Alive
+["58410B3A"."GPU"]
+"clear_memory_page_state" = true
+"readback_resolve" = "fast"
+
+# Fable Heroes
+["58410B86"."GPU"]
+"readback_resolve" = "full"
+"vsync" = false
+
+# Real Steel
+["584111E0"."Memory"]
+"protect_zero" = false
+
+# Minecraft Xbox 360 Edition
+["584111F7"."APU"]
+"apu" = "sdl"
+["584111F7"."GPU"]
+"readback_resolve" = "fast"
+"render_target_path_d3d12" = "rov"
+"vsync" = false
+
+# Frogger - Hyper Arcade Edition
+["584111F9"."CPU"]
+"break_on_unimplemented_instructions" = false
+
+# Sonic Adventure 2
+["58411202"."Content"]
+"license_mask" = 1
+["58411202"."GPU"]
+"gpu" = "vulkan"
+
+# God Mode
+["584113CF"."GPU"]
+"occlusion_query" = "fake"
+"occlusion_query_querybatch_range" = 256
+
+# Assassins Creed III Liberation HD
+["584113FC"."Content"]
+"license_mask" = 1
+
+# Soulcalibur 2 HD
+["58411411"."GPU"]
+"clear_memory_page_state" = true
+"occlusion_query" = "strict"
+
+# Batman The Telltale Series
+["584114BB"."Content"]
+"license_mask" = 1

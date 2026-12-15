@@ -33,6 +33,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.RandomAccessFile;
@@ -203,8 +205,12 @@ public final class Xbox360PlayerActivity extends Activity implements SurfaceHold
                     .getBytes(StandardCharsets.UTF_8));
             }
         }
-        String title = path.toLowerCase(Locale.ROOT).endsWith(".iso")
-            ? core.title_id_from_path(path, XENDROID_ISO_FORMAT) : null;
+        String title = getIntent().getStringExtra("titleId");
+        if (title == null && !path.startsWith("content://")) {
+            String lower = path.toLowerCase(Locale.ROOT);
+            int format = lower.endsWith(".zar") ? 2 : lower.endsWith(".xex") ? 1 : XENDROID_ISO_FORMAT;
+            title = core.title_id_from_path(path, format);
+        }
         if (title != null && stateHost != null) prepareNormalSave(title, activeProfile);
         var args = new ArrayList<String>();
         args.add("--storage_root=" + root.getAbsolutePath());
@@ -216,10 +222,32 @@ public final class Xbox360PlayerActivity extends Activity implements SurfaceHold
             args.add("--draw_resolution_scale_y=" + resolution);
         }
         addPayday2Driver(title, config, args);
+        addGameProfile(root, title, args);
         core.setup_game_path(path);
         core.setup_launch_args(args.toArray(new String[0]));
         core.set_fatal_report_path(new File(root, "boot-error.txt").getAbsolutePath());
         core.setup_uri_info_list_file(new File(root, "uri_info_list.json").getAbsolutePath());
+    }
+
+    private void addGameProfile(File root, String title, ArrayList<String> args) {
+        if (title == null || !title.matches("[0-9A-Fa-f]{8}")) return;
+        File userFile = new File(new File(root, "config"), title.toUpperCase(Locale.ROOT) + ".config.toml");
+        Emulator.Config user = null;
+        try (var reader = new BufferedReader(new InputStreamReader(
+                getAssets().open("xbox360/recommended.json"), StandardCharsets.UTF_8))) {
+            if (userFile.isFile()) user = Emulator.Config.open_config_file(userFile.getAbsolutePath());
+            var userSettings = user;
+            var added = XendroidGameProfiles.arguments(
+                reader.lines().collect(java.util.stream.Collectors.joining("\n")), title,
+                Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL, args,
+                key -> userSettings != null && userSettings.load_config_entry(key) != null);
+            args.addAll(added);
+            Log.i("RetroHubXbox360", "Title " + title + " applied " + added.size() + " recommended settings");
+        } catch (IOException | org.json.JSONException | RuntimeException | Emulator.ConfigFileException e) {
+            Log.w("RetroHubXbox360", "Could not read the title settings for " + title, e);
+        } finally {
+            if (user != null) user.free_config();
+        }
     }
 
     private void prepareNormalSave(String title, String profile) throws Exception {

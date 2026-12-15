@@ -7,6 +7,7 @@ absolute dependency paths. This copies the neighboring libraries and
 rewrites install names to @loader_path, matching the earlier probe.
 """
 
+import filecmp
 import os
 import shutil
 import subprocess
@@ -36,10 +37,7 @@ def main() -> None:
         if os.path.isfile(src) and not os.path.islink(src):
             install_file(src, os.path.join(bundle_dir, name))
 
-    src_resources = os.path.join(src_dir, "resources")
-    dst_resources = os.path.join(bundle_dir, "resources")
-    if os.path.isdir(src_resources) and not os.path.isdir(dst_resources):
-        shutil.copytree(src_resources, dst_resources)
+    copy_ps2_resources(src_dir, bundle_dir)
 
     pending = True
     passes = 0
@@ -93,27 +91,46 @@ def main() -> None:
     print(f"emulator library: {dst_main}")
 
 
-def copy_ppsspp_assets(src_dir: str, bundle_dir: str) -> None:
-    """PPSSPP reads ppge_atlas.zim from the VFS. The sandbox cannot see the source tree."""
+def vendor_data(src_dir: str, *parts: str) -> str:
     root = os.path.abspath(os.path.join(src_dir, "..", "..", ".."))
-    src_assets = os.path.join(root, "third_party", "ppsspp", "assets")
-    src_zim = os.path.join(src_assets, "ppge_atlas.zim")
-    if not os.path.isfile(src_zim):
-        return
-    dst_assets = os.path.join(bundle_dir, "assets")
-    dst_zim = os.path.join(dst_assets, "ppge_atlas.zim")
-    if os.path.isfile(dst_zim) and os.path.getmtime(dst_zim) >= os.path.getmtime(src_zim):
-        return
-    if os.path.isdir(dst_assets):
-        shutil.rmtree(dst_assets)
-    shutil.copytree(src_assets, dst_assets)
+    for base in ("retro/third_party", "third_party"):
+        candidate = os.path.join(root, base, *parts)
+        if os.path.isdir(candidate):
+            return candidate
+    return ""
+
+
+def copy_changed(source: str, destination: str) -> str:
+    if not os.path.isfile(destination) or not filecmp.cmp(source, destination, shallow=False):
+        shutil.copy2(source, destination)
+    return destination
+
+
+def copy_ps2_resources(src_dir: str, bundle_dir: str) -> None:
+    staged = os.path.join(src_dir, "resources")
+    resources = staged if os.path.isdir(staged) else vendor_data(src_dir, "armsx2", "bin", "resources")
+    destination = os.path.join(bundle_dir, "resources")
+    if resources:
+        shutil.copytree(resources, destination, dirs_exist_ok=True, copy_function=copy_changed)
+    if resources == staged and not os.path.isfile(os.path.join(staged, "GameIndex.yaml")):
+        index_dir = vendor_data(src_dir, "armsx2", "bin", "resources")
+        if index_dir:
+            copy_changed(os.path.join(index_dir, "GameIndex.yaml"), os.path.join(destination, "GameIndex.yaml"))
+
+
+def copy_ppsspp_assets(src_dir: str, bundle_dir: str) -> None:
+    """The compatibility INI can change independently of the UI texture atlas."""
+    staged = os.path.join(src_dir, "assets")
+    source = staged if os.path.isfile(os.path.join(staged, "compat.ini")) else vendor_data(src_dir, "ppsspp", "assets")
+    if source and os.path.isfile(os.path.join(source, "ppge_atlas.zim")):
+        shutil.copytree(source, os.path.join(bundle_dir, "assets"), dirs_exist_ok=True, copy_function=copy_changed)
 
 
 def copy_dolphin_sys(src_dir: str, bundle_dir: str) -> None:
     """Dolphin looks up Sys as <app bundle>/Contents/Resources/Sys."""
     src_sys = os.path.join(src_dir, "Sys")
     if not os.path.isdir(src_sys):
-        src_sys = os.path.abspath(os.path.join(src_dir, "..", "..", "..", "third_party", "dolphin", "Data", "Sys"))
+        src_sys = vendor_data(src_dir, "dolphin", "Data", "Sys")
     if not os.path.isdir(src_sys):
         return
     contents = os.path.dirname(bundle_dir)

@@ -1,0 +1,53 @@
+--- a/src/xenia/gpu/command_processor.h
++++ b/src/xenia/gpu/command_processor.h
+@@ -136,6 +136,7 @@
+   virtual void Shutdown();
+ 
+   void CallInThread(std::function<void()> fn);
++  void ApplyTitleOcclusionMode(uint32_t title_id);
+ 
+   virtual void ClearCaches();
+ 
+--- a/src/xenia/gpu/command_processor.cc
++++ b/src/xenia/gpu/command_processor.cc
+@@ -354,6 +354,28 @@
+   } else {
+     pending_fns_.push(std::move(fn));
+   }
++}
++
++void CommandProcessor::ApplyTitleOcclusionMode(uint32_t title_id) {
++  // SetupContext runs before the title profile is loaded. Latch the effective
++  // mode on the GPU thread before the new title can issue visibility queries.
++  auto apply = [this, title_id, mode = GetZPDMode()]() {
++    zpd_mode_ = mode;
++    XELOGI("Title {:08X}: GPU occlusion_query={}, strict waits={}", title_id,
++           cvars::occlusion_query, zpd_mode_ == ZPDMode::kStrict);
++  };
++  if (paused_ || !worker_thread_ || !worker_running_ ||
++      kernel::XThread::IsInThread(worker_thread_.get())) {
++    apply();
++    return;
++  }
++
++  threading::Fence fence;
++  CallInThread([&apply, &fence]() {
++    apply();
++    fence.Signal();
++  });
++  fence.Wait();
+ }
+ 
+ void CommandProcessor::ClearCaches() {}
+--- a/src/xenia/emulator.cc
++++ b/src/xenia/emulator.cc
+@@ -2013,6 +2013,9 @@
+   // skipped until pipelines are ready, so this is safe. By the time actual
+   // gameplay starts, most cached pipelines should be compiled.
+   if (graphics_system_) {
++    if (auto* command_processor = graphics_system_->command_processor()) {
++      command_processor->ApplyTitleOcclusionMode(title_id_.value());
++    }
+     on_shader_storage_initialization(true);
+     graphics_system_->InitializeShaderStorage(
+         cache_root_, title_id_.value(), false,

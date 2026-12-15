@@ -10,6 +10,8 @@ Top-level upstream notices are preserved under `native/patches/licenses/`.
 - PPSSPP: https://github.com/hrydgard/ppsspp — see `LICENSE.TXT` and dependencies.
 - hakuX: https://github.com/rfandango/hakuX — see `LICENSE` and `COPYING`.
 - xemu: https://github.com/xemu-project/xemu — see `LICENSE`, `COPYING`, and `COPYING.LIB`.
+- The Wii U default configuration files come from [Cemu’s game profiles](https://github.com/WizzardSK/cemu-libretro/tree/290dd22993e5c0fac82346c05b8a8392aacac960/bin/gameProfiles/default). See [Cemu’s license](native/patches/licenses/cemu-LICENSE.txt).
+- The Xbox 360 title settings come from [Xenia Manager’s optimized settings](https://github.com/xenia-manager/optimized-settings/tree/97376120cce09e58635bc4ddca8afd1baa70921f/settings). Android builds stage [Xendroid+ recommendations](https://github.com/phforner0/Xendroid-Plus/blob/55120644dc243ca9f84b6f54d0810648134831c4/app/src/main/assets/settings-profiles/recommended.json) from the same checkout as their core.
 - Tailcat: https://github.com/tailscale/tailcat — notice in `native/tailcat/LICENSE-tailcat.txt`.
 - Three.js: `dotnet/RetroHub.App/Resources/Raw/recent-media/LICENSE-three.txt`.
 - SkiaSharp: `dotnet/RetroHub.App/Resources/Raw/recent-media/LICENSE-SkiaSharp.txt`.

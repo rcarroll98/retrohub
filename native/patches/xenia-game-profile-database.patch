@@ -1,0 +1,133 @@
+--- a/src/xenia/config.cc
++++ b/src/xenia/config.cc
+@@ -23,6 +23,7 @@
+ }
+ 
+ CmdVar(config, "", "Specifies the target config to load.");
++CmdVar(retrohub_profile_database, "", "RetroHub per-title settings database.");
+ 
+ DEFINE_uint32(
+     defaults_date, 0,
+@@ -148,22 +149,18 @@
+   XELOGI("Loaded config: {}", file_path);
+ }
+ 
+-void ReadGameConfig(const std::filesystem::path& file_path) {
+-  if (!cvar::ConfigVars) {
+-    return;
+-  }
+-  const auto config = ParseConfig(file_path);
+-  for (auto& it : *cvar::ConfigVars) {
+-    auto config_var = static_cast<cvar::IConfigVar*>(it.second);
+-    toml::path config_key =
+-        toml::path(config_var->category() + "." + config_var->name());
+-
+-    const auto config_key_node = config.at_path(config_key);
+-    if (config_key_node) {
+-      config_var->LoadConfigValue(config_key_node.node());
+-    }
+-  }
+-  XELOGI("Loaded game config: {}", file_path);
++static const toml::table* BundledGameSettings(std::string_view title_id) {
++  static const toml::table database = []() -> toml::table {
++    if (!cvars::retrohub_profile_database.empty()) {
++      try {
++        return ParseFile(xe::to_path(cvars::retrohub_profile_database));
++      } catch (const toml::parse_error& e) {
++        XELOGW("Could not read RetroHub game settings: {}", e.what());
++      }
++    }
++    return {};
++  }();
++  return database[title_id].as_table();
+ }
+ 
+ void SaveConfig() {
+@@ -306,12 +303,43 @@
+ }
+ 
+ void LoadGameConfig(const std::string_view title_id) {
+-  const auto game_config_folder = config_folder / "config";
+-  const auto game_config_path =
+-      game_config_folder / (std::string(title_id) + game_config_suffix);
+-  if (std::filesystem::exists(game_config_path)) {
+-    ReadGameConfig(game_config_path);
+-  }
++  if (!cvar::ConfigVars || title_id.size() != 8 ||
++      title_id.find_first_not_of("0123456789ABCDEF") != std::string_view::npos) {
++    return;
++  }
++  // The executable's title ID is checked again on guest launch. Reuse the
++  // early configuration for that title and replace it if a different XEX boots.
++  static std::string active_title;
++  if (active_title == title_id) {
++    return;
++  }
++
++  const auto* bundled = BundledGameSettings(title_id);
++  const auto user_path = config_folder / "config" /
++                         (std::string(title_id) + game_config_suffix);
++  toml::table user;
++  if (std::filesystem::exists(user_path)) {
++    user = ParseConfig(user_path);
++  }
++  size_t bundled_count = 0, user_count = 0;
++  for (const auto& it : *cvar::ConfigVars) {
++    auto* var = static_cast<cvar::IConfigVar*>(it.second);
++    const toml::path key(var->category() + "." + var->name());
++    var->LoadGameConfigValue(nullptr);
++    if (bundled) {
++      if (const auto* value = bundled->at_path(key).node()) {
++        var->LoadGameConfigValue(value);
++        ++bundled_count;
++      }
++    }
++    if (const auto* value = user.at_path(key).node()) {
++      var->LoadGameConfigValue(value);
++      ++user_count;
++    }
++  }
++  active_title = title_id;
++  XELOGI("Title {} game profile: {} database settings, {} user settings",
++         title_id, bundled_count, user_count);
+ }
+ 
+ }  // namespace config
+--- a/src/xenia/base/cvar.h
++++ b/src/xenia/base/cvar.h
+@@ -182,6 +182,13 @@
+ }
+ template <class T>
+ void ConfigVar<T>::LoadGameConfigValue(const toml::node* result) {
++  if (!result) {
++    if (game_config_value_) {
++      game_config_value_.reset();
++      UpdateValue();
++    }
++    return;
++  }
+   auto value_opt =
+       detail::GetConfigValue(result, static_cast<const T*>(nullptr));
+   if (value_opt) {
+--- a/src/xenia/app/xenia_main.cc
++++ b/src/xenia/app/xenia_main.cc
+@@ -77,6 +77,7 @@
+ 
+ #if XE_PLATFORM_WIN32
+ DECLARE_string(retrohub_parent_hwnd);
++CmdVar(retrohub_startup_title, "", "Title ID for settings applied before startup.");
+ #define APU_OPTIONS "[any, nop, sdl, xaudio2]"
+ #define GPU_OPTIONS "[any, d3d12, vulkan, null]"
+ #define HID_OPTIONS "[any, nop, sdl, keyboard, xinput]"
+@@ -509,6 +510,11 @@
+   XELOGI("Storage root: {}", storage_root);
+ 
+   config::SetupConfig(storage_root);
++#if XE_PLATFORM_WIN32
++  if (!cvars::retrohub_startup_title.empty()) {
++    config::LoadGameConfig(cvars::retrohub_startup_title);
++  }
++#endif
+ 
+   // Honor a storage_root set in the config file, which is read only now.
+   if (!cvars::storage_root.empty()) {

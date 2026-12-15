@@ -41,6 +41,7 @@ try {
     }
     Copy-Item -LiteralPath (Join-Path $source 'LICENSE') -Destination (Join-Path $app 'xendroid-LICENSE.txt') -Force
     Copy-Item -LiteralPath (Join-Path $source 'emulator-core/src/main/cpp/xenia/LICENSE') -Destination (Join-Path $app 'xenia-LICENSE.txt') -Force
+    Copy-Item -LiteralPath (Join-Path $source 'app/src/main/assets/settings-profiles/recommended.json') -Destination (Join-Path $app 'xendroid-recommended.json') -Force
     Copy-Item -LiteralPath (Join-Path $source 'emulator-core/consumer-rules.pro') -Destination (Join-Path $app 'xendroid-keep.pro') -Force
 } finally {
     $archive.Dispose()

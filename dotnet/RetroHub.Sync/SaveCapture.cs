@@ -52,7 +52,7 @@ public static class SaveFolder
                 // Device graphics/CPU profiles are not game progress.
                 var fileName = Path.GetFileName(path);
                 if (fileName == "retrohub-settings.profile" || fileName.StartsWith("xemu.toml.", StringComparison.Ordinal) && fileName.EndsWith(".profile", StringComparison.Ordinal)) continue;
-                if (!TryEntryName(root, path, out var name))
+                if (!TryEntryName(root, path, out var name) || name.StartsWith("Cemu/gameProfiles/default/", StringComparison.OrdinalIgnoreCase))
                     continue;
                 try
                 {
