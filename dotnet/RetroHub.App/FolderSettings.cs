@@ -568,6 +568,7 @@ static class FolderSettings
             Category("ScreenScraper",sectionViews["OptionsScreenScraper"]);
             rail.Add(Chrome.Rule());
             var done=Chrome.Plain(new Button { Text="Back to games",AutomationId="OptionsClose" });done.Clicked+=(_,_)=>close();rail.Add(done);
+            Link("Exit RetroHub", App.ExitFromLibraryAsync);
             scroll.Content=panel;
             var layout=new Grid { ColumnDefinitions={new ColumnDefinition(new GridLength(210)),new ColumnDefinition(GridLength.Star)},ColumnSpacing=16,Padding=12 };
             layout.Add(new ScrollView { Content=rail,VerticalScrollBarVisibility=ScrollBarVisibility.Never });layout.Add(scroll,1);

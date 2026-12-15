@@ -36,6 +36,28 @@ public class App : Application
         return window;
     }
 
+    internal static async Task ExitFromLibraryAsync()
+    {
+#if WINDOWS
+        if (WindowsBackground.RequestExit() is { } exiting)
+        {
+            await exiting;
+            return;
+        }
+#elif ANDROID
+        if (Microsoft.Maui.ApplicationModel.Platform.CurrentActivity is { } activity)
+        {
+            activity.FinishAndRemoveTask();
+            return;
+        }
+#endif
+        if (Current is App app)
+        {
+            try { await app._state.ShutdownAsync(); }
+            finally { app.Quit(); }
+        }
+    }
+
     protected override void OnStart() => _ = StartSyncAsync();
 
     async Task StartSyncAsync()

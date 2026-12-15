@@ -64,6 +64,8 @@ internal sealed class WindowsBackground
         GameControllerInput.SetBackground(false);
         _native.AppWindow.Show(); ShowWindow(_hwnd,9); _native.Activate(); SetForegroundWindow(_hwnd);
     }
+    internal static Task? RequestExit() => _current?.QuitAsync();
+
     async Task QuitAsync()
     {
         if (_exiting) return;
