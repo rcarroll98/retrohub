@@ -4,6 +4,8 @@ A controller-first game library with native emulator integrations, peer-to-peer
 save synchronization, and an offline game-discovery catalog.
 
 [Portfolio](https://rcarroll98.github.io/#retrohub)
+[buymeacoffee](https://buymeacoffee.com/rcarroll98)
+
 
 ![RetroHub cover-flow library on Windows](docs/images/retrohub-library.png)
 
