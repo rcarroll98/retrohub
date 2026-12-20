@@ -7,12 +7,13 @@ save synchronization, and an offline game-discovery catalog.
 
 [BuyMeACoffee](https://buymeacoffee.com/rcarroll98)
 
+![Gears of War selected in the Windows library, with console tabs above seven covers and controller shortcuts below](docs/images/retrohub-library-windows.jpg)
 
-![RetroHub cover-flow library on Windows](docs/images/retrohub-library.png)
+*Windows development build. [How the controller library changed](https://rcarroll98.github.io/retrohub/controller-first-library.html).*
 
 ## Features
 
-- Animated 3D cover flow for recent games and console libraries.
+- Browse recent games or switch to a console library with a controller.
 - Native emulator integrations for GameCube, PSP, PlayStation 2, original Xbox, and Wii U.
   Core availability depends on platform and processor.
 - QR pairing, local Wi-Fi discovery, and camera-free pairing codes.
