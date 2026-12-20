@@ -7,7 +7,7 @@ save synchronization, and an offline game-discovery catalog.
 
 [BuyMeACoffee](https://buymeacoffee.com/rcarroll98)
 
-![RetroHub on Windows with Gears of War selected in Recent beneath the GameCube, PlayStation and PlayStation 2 logos](docs/images/retrohub-library-windows.jpg)
+![RetroHub on Windows with Forza Horizon 2 selected in Recent beneath the GameCube, PlayStation and PlayStation 2 logos](docs/images/retrohub-library-windows.jpg)
 
 *Windows development build. [How the controller library changed](https://rcarroll98.github.io/retrohub/controller-first-library.html).*
 
