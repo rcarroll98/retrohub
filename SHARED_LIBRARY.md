@@ -21,7 +21,7 @@ persisted read grant. Scanning does not duplicate the whole ROM collection.
 Filename extensions are retained in the shared manifest for downloaded files.
 Source files changed since indexing are not served under the old hash.
 
-Pair devices in **Devices**, keep both RetroHub apps open, and connect them over
+Pair devices in **Devices**, keep both RetroLink apps open, and connect them over
 the same reachable network / configured Tailscale addresses. Library metadata
 and saves exchange every 15 seconds; folders are rescanned every minute and
 after selection or returning to the library. Android suspends serving when the

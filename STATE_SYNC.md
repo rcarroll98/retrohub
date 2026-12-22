@@ -178,7 +178,7 @@ The current Windows executable is `dotnet/RetroHub.App/bin/Ps2Controller/RetroHu
 - Windows PS2: the dedicated `pcsx2/pcsx2_runtime.dll` now builds and loads
   through the .NET session, including `rh_ps2_state` on the CPU thread.
   Native API and .NET binding smoke tests pass. Beyond Good & Evil boots to
-  its language menu inside RetroHub. A live state save and load both succeeded;
+  its language menu inside RetroLink. A live state save and load both succeeded;
   SQLite contains the 7,973,956-byte state payload. Physical controller input
   and transfer of this specific state to a second device remain unverified.
   Fastmem is disabled while its MinGW backpatch calling convention is validated.

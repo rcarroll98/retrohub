@@ -1,15 +1,17 @@
-# RetroHub
+# RetroLink
 
 A controller-first game library with native emulator integrations, peer-to-peer
 save synchronization, and an offline game-discovery catalog.
 
-[Portfolio](https://rcarroll98.github.io/#retrohub)
+[Portfolio](https://rcarroll98.github.io/#retrolink)
 
 [BuyMeACoffee](https://buymeacoffee.com/rcarroll98)
 
-![RetroHub on Windows with Forza Horizon 2 selected in Recent beneath the GameCube, PlayStation and PlayStation 2 logos](docs/images/retrohub-library-windows.jpg)
+![RetroLink on Windows with Forza Horizon 2 selected in Recent beneath the GameCube, PlayStation and PlayStation 2 logos](docs/images/retrohub-library-windows.jpg)
 
-*Windows development build. [How the controller library changed](https://rcarroll98.github.io/retrohub/controller-first-library.html).*
+*RetroLink 1.0.40 on Windows. [How the controller library changed](https://rcarroll98.github.io/retrolink/controller-first-library.html).*
+
+The screenshot shows the current development build. This public source snapshot and earlier preview installers still use the original RetroHub name.
 
 ## Features
 
@@ -22,7 +24,7 @@ save synchronization, and an offline game-discovery catalog.
 - Emulator settings with separate advanced controls.
 - [Automatic per-game settings](native/EMULATOR_SETTINGS.md#automatic-title-settings) for supported cores, with local overrides.
 
-RetroHub runs on Windows, Android, macOS, and Steam Deck. Windows and Android
+RetroLink runs on Windows, Android, macOS, and Steam Deck. Windows and Android
 builds have been used on a PC, RG Slide, and Samsung tablet; the project owner
 has also confirmed Mac and Steam Deck operation. This personal project is under
 active development. Mac uses Mac Catalyst; the separately maintained Linux
@@ -35,7 +37,7 @@ the SQLite catalog, pairing, transfers, save handling, and metadata logic.
 `native/` contains the C/C++ integrations, C ABI, and Go/Tailcat bridge. The
 cover-flow view uses Three.js inside the platform WebView.
 
-The emulator cores are upstream projects, not emulators written by RetroHub.
+The emulator cores are upstream projects, not emulators written by RetroLink.
 Pinned versions and integration patches are in [native/patches](native/patches/README.md).
 See [the build guide](docs/BUILDING.md) and [portfolio overview](docs/PORTFOLIO.md).
 
@@ -107,5 +109,5 @@ Supply your own games and firmware where an emulator requires them.
 
 See [third-party notices](THIRD_PARTY_NOTICES.md). Game artwork and console marks
 in screenshots belong to their respective owners. No blanket license for original
-RetroHub code has been selected in this snapshot; upstream code and integration
+RetroLink code has been selected in this snapshot; upstream code and integration
 patches retain their applicable upstream licenses.

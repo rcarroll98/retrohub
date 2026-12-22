@@ -110,7 +110,7 @@ worded names may still form overlapping collections.
 Discover shows the largest saved collections first, with View all and an all
 collections browser. Member pages show supporting quotations and source URLs.
 Discover, series browsing, and collection membership/counts currently show only
-games with at least one platform recognized by RetroHub's emulator routing.
+games with at least one platform recognized by RetroLink's emulator routing.
 Filtering happens before catalog pagination. The complete catalog and generated
 memberships remain stored. Platform support is not a per-game compatibility rating
 and does not imply that a ROM or required BIOS has been installed.

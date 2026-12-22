@@ -1,6 +1,6 @@
 # BIOS synchronization
 
-Updated RetroHub builds automatically exchange BIOS bundles during the existing
+Updated RetroLink builds automatically exchange BIOS bundles during the existing
 authenticated device sync, over local Wi-Fi or Tailcat. Both devices need the
 update. Select a PlayStation 2 BIOS or Xbox BIOS folder in Options on one device;
 the normal sync loop publishes it and transfers it when paired devices reconnect.

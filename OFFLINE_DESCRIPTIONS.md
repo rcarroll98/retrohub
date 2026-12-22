@@ -1,7 +1,7 @@
 # Offline-first Wikipedia descriptions
 
 Game descriptions are resolved from the downloaded/imported Wikipedia catalog in
-RetroHub's local SQLite database. No API key, local LLM, online request or rate-limit
+RetroLink's local SQLite database. No API key, local LLM, online request or rate-limit
 wait is needed for a local match. This uses the extracted catalog, not a live scan
 of the entire ZIM on every game click. Imported gameplay sections remain separate
 inputs to collection classification.

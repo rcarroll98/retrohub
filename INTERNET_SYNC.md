@@ -1,6 +1,6 @@
 # Internet save sync with Tailcat
 
-RetroHub keeps its existing signed peer protocol, content-hash verification,
+RetroLink keeps its existing signed peer protocol, content-hash verification,
 resumable transfers, save history, conflict handling, and emulator compatibility
 rules. Tailcat supplies the encrypted internet connection without a Tailscale
 account or a separate VPN installation. ROMs are not automatically downloaded.
@@ -49,7 +49,7 @@ discovery; use a network that allows devices to communicate.
 Keys and remote Tailcat addresses are stored with device credentials, never in
 the peer address column or diagnostic output. A QR contains a secret tunnel address
 and a short-lived pairing code; treat it as private. It does not contain the
-long-lived RetroHub sync credential. Images imported for scanning are decoded
+long-lived RetroLink sync credential. Images imported for scanning are decoded
 locally, without uploading them. The app only exports its sync port through Tailcat.
 
 Internet sync must be reachable on both devices. Android closes serving when the

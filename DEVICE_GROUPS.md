@@ -1,6 +1,6 @@
 # Pair once and manage devices
 
-All devices need an updated RetroHub build. Pair with any existing member using
+All devices need an updated RetroLink build. Pair with any existing member using
 the Wi-Fi code or internet QR/link. The normal sync loop exchanges trusted
 device introductions. Other online members appear in Peers automatically and
 can sync directly; offline members are introduced when they return. Introductions
@@ -46,5 +46,5 @@ simultaneous sync, and Tailcat route introductions/removals.
 The isolated `native/tests/AndroidGroupSmoke` APK has also passed on the RG Slide:
 three temporary Android nodes paired, introduced each other, synced a synthetic
 save directly, and propagated group removal. It uses a separate application ID
-and private storage, never the user's RetroHub catalog. The test APK was removed
+and private storage, never the user's RetroLink catalog. The test APK was removed
 after verification. Windows and Android builds pass; Mac runtime remains untested.

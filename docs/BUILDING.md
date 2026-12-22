@@ -1,4 +1,4 @@
-# Building RetroHub
+# Building RetroLink
 
 Install the .NET SDK specified by `dotnet/global.json`. Shared logic tests need
 no ROMs, firmware, or native emulator binaries:
@@ -69,12 +69,12 @@ Place `cemu_libretro.dll` and `retrohub_libretro.dll` in
 `dotnet/RetroHub.App/Platforms/Windows/libs/x64/libretro` for Windows x64.
 Place `libcemu_libretro.so` and `libretrohub_libretro.so` in
 `dotnet/RetroHub.App/Platforms/Android/libs/arm64-v8a` for Android ARM64.
-Point RetroHub's Wii U game folder at a local `.wua` or other supported dump.
+Point RetroLink's Wii U game folder at a local `.wua` or other supported dump.
 Android starts Wii U games in fullscreen and supports both landscape
 orientations. **Switch Wii U display** in the
 in-game options opens the GamePad screen for titles with touch controls.
 Tap the phone screen to use it and choose the same action to return to the TV
-picture. Close and reopen RetroHub before switching to another Wii U game
+picture. Close and reopen RetroLink before switching to another Wii U game
 or changing the Wii U system folder in the same Android app session.
 
 ## Mac Catalyst
@@ -87,7 +87,7 @@ dotnet workload install maui-maccatalyst
 dotnet build dotnet/RetroHub.App/RetroHub.App.csproj -t:Run -f net10.0-maccatalyst
 ```
 
-The project owner has confirmed that RetroHub works on Mac. Mac Catalyst builds
+The project owner has confirmed that RetroLink works on Mac. Mac Catalyst builds
 and runtime checks still require a Mac; they cannot be performed from Windows.
 
 ## Linux / Steam Deck
